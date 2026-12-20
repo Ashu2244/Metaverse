@@ -1,0 +1,17 @@
+{
+  "name": "Kitchen Garden",
+  "short_name": "Kitchen Garden",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f4ee",
+  "theme_color": "#1f4d3f",
+  "icons": [
+    {
+      "src": "/images/kitchen-garden-front.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
+
