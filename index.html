@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#140e0a" />
+  <title>Kitchen Garden · 3D Restaurant & Digital Menu</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;1,700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css?v=1.0.1" />
+</head>
+<body>
+  <!-- ======================= 3D canvas container ======================= -->
+  <div id="stage" aria-label="3D restaurant view"></div>
+
+  <!-- ======================= Loading / welcome screen ======================= -->
+  <div id="loader">
+    <div class="loader-card">
+      <div class="logo-mark">🌿</div>
+      <h1 class="brand-title">Kitchen Garden</h1>
+      <p class="brand-sub">Cafe &amp; Kitchen · Mohali</p>
+      <div class="progress"><span id="progress-bar"></span></div>
+      <p id="loader-status" class="muted">Setting the tables…</p>
+      <label class="check"><input type="checkbox" id="sound-on-enter" checked /> Play ambient jazz &amp; cafe sounds</label>
+      <button id="enter-btn" class="btn btn-primary btn-lg" disabled>Enter Restaurant</button>
+    </div>
+  </div>
+
+  <!-- ======================= Top bar ======================= -->
+  <header id="topbar" class="glass">
+    <div class="brand">
+      <span class="logo-dot">🌿</span>
+      <div>
+        <strong>Kitchen Garden</strong>
+        <small id="status-line">Choose a glowing table</small>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="mode-btn" class="icon-btn" title="Switch camera: Orbit / Walk" aria-label="Switch camera mode">
+        <span class="ico">🧭</span><span class="lbl">Orbit</span>
+      </button>
+      <button id="sound-btn" class="icon-btn" title="Ambient sound" aria-label="Toggle ambient sound">
+        <span class="ico">🔇</span><span class="lbl">Sound</span>
+      </button>
+      <button id="menu-btn" class="icon-btn" title="Open menu" aria-label="Open menu">
+        <span class="ico">📖</span><span class="lbl">Menu</span>
+      </button>
+      <button id="cart-btn" class="icon-btn cart-btn" title="Your order" aria-label="Open order summary">
+        <span class="ico">🛒</span><span class="lbl">Order</span>
+        <span id="cart-badge" class="badge" hidden>0</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ======================= Hints & tooltips ======================= -->
+  <div id="hint" class="glass pill">✨ Tap a <b>glowing table</b> to take a seat · drag to look around</div>
+  <div id="table-tip" class="glass pill" hidden></div>
+
+  <!-- Floating CTA anchored to the 3D menu card on the table -->
+  <button id="open-menu-cta" class="cta-float" hidden>📖 Open Menu</button>
+
+  <!-- Bar shown while seated -->
+  <div id="seat-bar" class="glass" hidden>
+    <span id="seat-label">Table 1</span>
+    <button class="btn btn-ghost" id="seat-menu">📖 Menu</button>
+    <button class="btn btn-ghost" id="seat-stand">⬆ Stand up</button>
+  </div>
+
+  <!-- ======================= Menu panel ======================= -->
+  <aside id="menu-panel" class="glass panel" aria-label="Menu" aria-hidden="true">
+    <div class="panel-head">
+      <div>
+        <h2>Our Menu</h2>
+        <p class="muted">Tap a dish to see it on your table in 3D</p>
+      </div>
+      <button class="close-btn" data-close="menu" aria-label="Close menu">✕</button>
+    </div>
+    <div id="menu-cats" class="chips"></div>
+    <div id="menu-list" class="menu-list"></div>
+  </aside>
+
+  <!-- ======================= Dish info card ======================= -->
+  <section id="dish-card" class="glass" hidden>
+    <button class="close-btn small" data-close="dish" aria-label="Close dish details">✕</button>
+    <div class="dish-top">
+      <span id="dish-emoji" class="dish-emoji"></span>
+      <div>
+        <h3 id="dish-name"></h3>
+        <div id="dish-meta" class="meta"></div>
+      </div>
+    </div>
+    <p id="dish-desc"></p>
+    <div id="dish-ingredients" class="ingredients"></div>
+    <div class="dish-actions">
+      <strong id="dish-price" class="price"></strong>
+      <div class="qty-inline" id="dish-qty"></div>
+    </div>
+    <p class="muted tiny">🖱️ Drag to rotate · scroll / pinch to zoom</p>
+  </section>
+
+  <!-- ======================= Cart drawer ======================= -->
+  <div id="scrim" hidden></div>
+  <aside id="cart-drawer" class="glass panel" aria-label="Order summary" aria-hidden="true">
+    <div class="panel-head">
+      <div>
+        <h2>Your Order</h2>
+        <p class="muted" id="cart-sub">Dine-in</p>
+      </div>
+      <button class="close-btn" data-close="cart" aria-label="Close order">✕</button>
+    </div>
+    <div id="cart-list" class="cart-list"></div>
+    <div id="cart-empty" class="empty">
+      <div class="big">🍽️</div>
+      <p>Your table is waiting.<br />Add something delicious from the menu!</p>
+      <button class="btn btn-primary" id="empty-menu-btn">Browse Menu</button>
+    </div>
+    <form id="checkout" autocomplete="on">
+      <div class="totals">
+        <div><span>Subtotal</span><span id="t-sub">₹0</span></div>
+        <div><span>GST (5%)</span><span id="t-gst">₹0</span></div>
+        <div class="grand"><span>Total</span><span id="t-total">₹0</span></div>
+      </div>
+      <div class="seg" role="radiogroup" aria-label="Order type">
+        <label><input type="radio" name="otype" value="Dine-in" checked /><span>🍽️ Dine-in</span></label>
+        <label><input type="radio" name="otype" value="Takeaway" /><span>🥡 Takeaway</span></label>
+        <label><input type="radio" name="otype" value="Delivery" /><span>🛵 Delivery</span></label>
+      </div>
+      <div class="field-row">
+        <input id="c-name" name="name" placeholder="Your name" maxlength="40" autocomplete="name" />
+        <input id="c-phone" name="tel" placeholder="Phone (optional)" inputmode="tel" maxlength="14" autocomplete="tel" />
+      </div>
+      <textarea id="c-notes" rows="2" placeholder="Notes for the kitchen (less spicy, Jain, address for delivery…)" maxlength="240"></textarea>
+      <button type="submit" class="btn btn-whatsapp btn-lg" id="wa-btn">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M17.5 14.4c-.3-.1-1.8-.9-2-1-.3-.1-.5-.1-.7.1-.2.3-.8 1-.9 1.2-.2.2-.3.2-.6.1-.3-.1-1.3-.5-2.4-1.5-.9-.8-1.5-1.8-1.7-2.1-.2-.3 0-.5.1-.6l.4-.5c.1-.2.2-.3.3-.5.1-.2 0-.4 0-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6c-.2 0-.5.1-.8.4-.3.3-1 1-1 2.5s1.1 2.9 1.2 3.1c.1.2 2.1 3.2 5.1 4.5.7.3 1.3.5 1.7.6.7.2 1.4.2 1.9.1.6-.1 1.8-.7 2-1.4.2-.7.2-1.3.2-1.4-.1-.2-.3-.3-.6-.4zM12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2c-1.5 0-3-.4-4.3-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2z"/></svg>
+        Place Order via WhatsApp
+      </button>
+      <button type="button" class="link-btn" id="clear-cart">Clear order</button>
+    </form>
+  </aside>
+
+  <!-- ======================= AI waiter chat ======================= -->
+  <div id="chat" class="chat">
+    <button id="chat-fab" class="chat-fab" aria-label="Chat with the waiter">
+      <span class="avatar">🤵</span>
+      <span class="fab-dot"></span>
+    </button>
+    <section id="chat-panel" class="glass chat-panel" aria-label="Waiter chat" hidden>
+      <div class="chat-head">
+        <span class="avatar sm">🤵</span>
+        <div>
+          <strong>Arjun · AI Waiter</strong>
+          <small class="online">● online</small>
+        </div>
+        <button class="close-btn small" data-close="chat" aria-label="Close chat">✕</button>
+      </div>
+      <div id="chat-log" class="chat-log" aria-live="polite"></div>
+      <div id="chat-chips" class="chips chat-chips"></div>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" placeholder="Ask for recommendations, ingredients…" autocomplete="off" maxlength="200" />
+        <button class="send" aria-label="Send">➤</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- Virtual joystick (walk mode on touch devices) -->
+  <div id="joystick" hidden><div id="joy-knob"></div></div>
+
+  <div id="toast" role="status"></div>
+
+  <!-- ======================= Scripts ======================= -->
+  <!-- Three.js is loaded as an ES module from a CDN via an import map. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    // Bootstrap: load Three.js + addons, expose them as a global, then load the
+    // app scripts in order. Classic <script> files (not ES modules) are used for
+    // the app so index.html also works when opened straight from disk (file://).
+    import * as THREE_NS from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    window.THREE = Object.assign({}, THREE_NS, { OrbitControls, RoomEnvironment });
+
+    const APP_VERSION = '1.0.2'; // bump after editing JS so browsers fetch fresh files
+    const files = ['js/data.js', 'js/textures.js', 'js/food.js', 'js/scene.js', 'js/audio.js', 'js/cart.js', 'js/waiter.js', 'js/main.js'];
+    const bar = document.getElementById('progress-bar');
+    for (let i = 0; i < files.length; i++) {
+      await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = files[i] + '?v=' + APP_VERSION;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('Failed to load ' + files[i]));
+        document.body.appendChild(s);
+      });
+      bar.style.width = Math.round(((i + 1) / files.length) * 70) + '%';
+    }
+    window.KG.main.start();
+  </script>
+  <script>
+    // Friendly error if the CDN is unreachable (e.g. offline).
+    setTimeout(() => {
+      if (!window.THREE) {
+        document.getElementById('loader-status').textContent =
+          'Could not load Three.js from the CDN — check your internet connection and refresh.';
+      }
+    }, 12000);
+  </script>
+</body>
+</html>
