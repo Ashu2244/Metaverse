@@ -124,8 +124,8 @@
   // ---------------------------------------------------------------------------
   // Waiter
   // ---------------------------------------------------------------------------
-  const HOME = new T.Vector3(2.5, 0, -4.2);
-  const AISLE_Z = -0.15;
+  const HOME = new T.Vector3(1.5, 0, -6.9); // just inside the entrance, past the counter
+  const AISLE_X = 0;                        // central aisle running down the hall
 
   function createWaiter(onClick) {
     const p = createPerson({ skin: 0xb97a55, vest: 0x1d1d22, apron: 0xf4f1ea, pants: 0x18181c, hair: 0x120b07, mustache: true });
@@ -163,25 +163,21 @@
   }
 
   /**
-   * Routes use the central aisle (z = AISLE_Z) and the vertical aisles between
-   * table columns, so he never walks through furniture.
-   * stop = { x, z, aisleX } — aisleX is the vertical aisle used to reach it.
+   * Routes step sideways into the central aisle (x = AISLE_X), walk along it,
+   * then step out to the stop — the benches and planters sit either side,
+   * so he never walks through furniture. stop = { x, z }.
    */
   const V = (x, z) => new T.Vector3(x, 0, z);
-  function exitRoute(stop) {
-    return stop.aisleX === stop.x ? [V(stop.x, AISLE_Z)] : [V(stop.aisleX, stop.z), V(stop.aisleX, AISLE_Z)];
-  }
-  function entryRoute(stop) {
-    return stop.aisleX === stop.x ? [V(stop.x, AISLE_Z), V(stop.x, stop.z)] : [V(stop.aisleX, AISLE_Z), V(stop.aisleX, stop.z), V(stop.x, stop.z)];
-  }
+  const exitRoute = (stop) => [V(AISLE_X, stop.z)];
+  const entryRoute = (stop) => [V(AISLE_X, stop.z), V(stop.x, stop.z)];
 
-  const HOME_STOP = { x: HOME.x, z: HOME.z, aisleX: HOME.x };
+  const HOME_STOP = { x: HOME.x, z: HOME.z };
 
-  /** He stands across the table from the guest, so he's in view while serving. */
+  /** He stands at the aisle end of the table, ahead of the guest, so he's in view while serving. */
   function tableStop(tableId) {
     const t = KG.scene.getTables().find((tb) => tb.id === tableId);
     if (!t) return HOME_STOP;
-    return { x: t.center.x + 0.7, z: t.center.z - 1.05, aisleX: t.center.x + 2.5 };
+    return { x: t.center.x - Math.sign(t.center.x) * 1.05, z: t.center.z - 2.2 };
   }
 
   function updateWaiter(w, dt, time) {
@@ -265,11 +261,12 @@
   // Other guests (NPCs) — make the place feel alive
   // ---------------------------------------------------------------------------
   const GUESTS = [
-    { table: 1, side: 'back', look: { shirt: 0x8a2f3b, pants: 0x2a3550, hair: 0x2b1a10, skin: 0xd2a07c, longHair: true }, dish: 'margherita' },
-    { table: 1, side: 'front', look: { shirt: 0x3b6e8f, pants: 0x222222, hair: 0x0e0a08, skin: 0xb07b56 }, dish: 'cold-coffee' },
-    { table: 3, side: 'back', look: { shirt: 0xe0b860, pants: 0x3a3a3a, hair: 0x15100c, skin: 0xa86d48, mustache: true }, dish: 'paneer-tikka' },
-    { table: 6, side: 'back', look: { shirt: 0x2f6b4a, pants: 0x1c1c1c, hair: 0x4a2a14, skin: 0xe0b08e, longHair: true }, dish: 'lava-cake' },
-    { table: 6, side: 'front', look: { shirt: 0xf2efe8, pants: 0x30425a, hair: 0x0c0907, skin: 0xc28a62 }, dish: 'alfredo' },
+    { table: 2, side: 'back', look: { shirt: 0x8a2f3b, pants: 0x2a3550, hair: 0x2b1a10, skin: 0xd2a07c, longHair: true }, dish: 'margherita' },
+    { table: 2, side: 'front', look: { shirt: 0x3b6e8f, pants: 0x222222, hair: 0x0e0a08, skin: 0xb07b56 }, dish: 'cold-coffee' },
+    { table: 4, side: 'back', look: { shirt: 0xe0b860, pants: 0x3a3a3a, hair: 0x15100c, skin: 0xa86d48, mustache: true }, dish: 'paneer-tikka' },
+    { table: 7, side: 'back', look: { shirt: 0x2f6b4a, pants: 0x1c1c1c, hair: 0x4a2a14, skin: 0xe0b08e, longHair: true }, dish: 'lava-cake' },
+    { table: 7, side: 'front', look: { shirt: 0xf2efe8, pants: 0x30425a, hair: 0x0c0907, skin: 0xc28a62 }, dish: 'alfredo' },
+    { table: 9, side: 'front', look: { shirt: 0x5b4a8a, pants: 0x2b2b2b, hair: 0x120c08, skin: 0xc8946c }, dish: 'cold-coffee' },
   ];
 
   function createGuests() {
@@ -284,7 +281,7 @@
       seatedPose(p);
       const back = g.side === 'back';
       p.root.position.x = t.center.x;
-      p.root.position.z = t.center.z + (back ? -0.86 : 0.86);
+      p.root.position.z = t.center.z + (back ? -0.8 : 0.8); // on the bench seat
       p.root.rotation.y = back ? 0 : Math.PI;
       KG.scene.add(p.root);
       return { p, seed: i * 1.7, next: 2 + Math.random() * 4, gesture: 0 };
@@ -323,7 +320,7 @@
     function walkTo(stop, onArrive) {
       // If interrupted mid-walk, leave via the aisle nearest to where he is now.
       const pos = w.p.root.position;
-      const from = w.path.length ? { x: pos.x, z: pos.z, aisleX: pos.x } : w.stop;
+      const from = w.path.length ? { x: pos.x, z: pos.z } : w.stop;
       w.facing = null;
       w.path = [...exitRoute(from), ...entryRoute(stop)];
       w.stop = stop;

@@ -37,9 +37,9 @@
 
   // Hidden spoons — world positions chosen to reward curious exploring
   const SPOONS = [
-    { id: 'bar', pos: [-3.3, 1.16, -5.55], hint: 'on the coffee counter' },
-    { id: 'shelf', pos: [2.66, 2.42, -6.8], hint: 'among the bottles on the back shelf' },
-    { id: 'corner', pos: [8.3, 0.14, 5.5], hint: 'in a cosy corner by the plants' },
+    { id: 'bar', pos: [3.15, 1.12, -8.35], hint: 'on the counter by the entrance' },
+    { id: 'buddha', pos: [-3.05, 0.14, -9.45], hint: "at the Buddha statue's feet near the door" },
+    { id: 'planter', pos: [3.2, 1.0, 6.15], hint: 'in the last planter box behind the red velvet seats' },
   ];
 
   let state = load();
@@ -49,7 +49,9 @@
   function load() {
     const fresh = { coins: 0, progress: {}, done: {}, seen: [], spoons: [] };
     try {
-      return Object.assign(fresh, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'));
+      const s = Object.assign(fresh, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'));
+      s.spoons = s.spoons.filter((id) => SPOONS.some((sp) => sp.id === id)); // spoons can move between versions
+      return s;
     } catch (e) {
       return fresh;
     }
