@@ -1,40 +1,52 @@
 /* =============================================================================
- * scene.js — Three.js restaurant: room, furniture, lighting, camera & picking
+ * scene.js — Kitchen Garden restaurant in Three.js
  * -----------------------------------------------------------------------------
+ * The layout and materials are matched to real photos of Kitchen Garden:
+ * a long hall with a bright glass entrance, white marble tiles, artificial-
+ * grass walls & ceiling, grey board / panel walls, square dark-wood tables with
+ * red velvet seats (right) and black leather booths (left) separated by
+ * wooden planter boxes, a grass-panelled counter, a Buddha statue at the
+ * entrance and the Buddha / elephant relief murals.
+ *
  * Public API (KG.scene):
  *   init(container, callbacks)   build everything and start the render loop
- *   sitAt(tableId)               glide the camera into the seated view
- *   standUp()                    return to the overview
+ *   sitAt(tableId) / standUp()   seated camera
  *   showDish(dishId)             spawn / swap a 3D dish on the seated plate
- *   setMode('orbit' | 'walk')    switch camera control style
+ *   setMode('orbit' | 'walk')    camera control style
  *   menuAnchorScreenPos()        screen coords for the floating "Open Menu" CTA
+ *   add / remove / onUpdate / project / getTables / setOccupied  (extensions)
  * ========================================================================== */
 (function () {
   const T = THREE;
   const S = (KG.scene = {});
   const isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
+  const canUsePhotos = location.protocol !== 'file:';
 
-  // Room dimensions (metres)
-  const W = 20, D = 14, H = 4.6;
+  // Room dimensions (metres) — long narrow hall, entrance at z = -D/2
+  const W = 9, D = 22, H = 3.4;
   const TABLE_H = 0.76;
+  const TABLE_W = 1.15, TABLE_D = 0.8;
 
   let renderer, scene, camera, controls, clock, raycaster, pointer, cb;
   const tables = [];
   const pickables = [];
-  const steamParticles = [];
-  const flames = [];
+  const particles = [];
+  const obstacles = []; // { x, z, hx, hz } rectangles for walk-mode collision
+  const spinners = [];  // wall-fan blades
+  const outgoing = [];  // dishes currently shrinking away
+  const updaters = [];
   let hovered = null;
-  let seated = null;           // table object when seated
-  let mode = 'orbit';          // 'orbit' | 'walk'
+  let seated = null;
+  let mode = 'orbit';
   let tween = null;
-  let preSeatPose = null;      // camera pose to return to after standing up
-  const outgoing = []; // dishes currently shrinking away
+  let preSeatPose = null;
+  let walkDistance = 0;
+  let frame = 0;
   let softDot;
 
-  // Walk-mode state
   const walk = { yaw: 0, pitch: 0, keys: {}, joy: { x: 0, y: 0 }, vel: new T.Vector3() };
 
-  const OVERVIEW = { pos: new T.Vector3(0, 3.9, 6.6), target: new T.Vector3(0, 0.6, -0.8), fov: 55 };
+  const OVERVIEW = { pos: new T.Vector3(0.3, 2.75, 9.8), target: new T.Vector3(0, 0.9, 1.8), fov: 55 };
 
   // ---------------------------------------------------------------------------
   // Initialisation
@@ -51,19 +63,19 @@
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false; // refreshed a few times per second in loop()
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.0;
     renderer.outputColorSpace = T.SRGBColorSpace;
     container.appendChild(renderer.domElement);
 
     scene = new T.Scene();
-    scene.background = new T.Color(0x140e0a);
-    scene.fog = new T.Fog(0x140e0a, 16, 34);
+    scene.background = new T.Color(0x1a1d17);
+    scene.fog = new T.Fog(0x1a1d17, 20, 40);
 
-    // Image-based lighting gives metals / glass / ceramics believable reflections.
     const pmrem = new T.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new T.RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.22;
+    scene.environmentIntensity = 0.3;
 
     camera = new T.PerspectiveCamera(OVERVIEW.fov, container.clientWidth / container.clientHeight, 0.03, 60);
     camera.position.copy(OVERVIEW.pos);
@@ -74,25 +86,27 @@
     controls.dampingFactor = 0.07;
     applyOverviewLimits();
 
+    materials();
     buildRoom();
-    buildBar();
-    buildDecor();
+    buildEntrance();
+    buildCounter();
+    buildBackWall();
     buildTables();
     buildLights();
 
     bindInput(container);
     window.addEventListener('resize', () => onResize(container));
+    renderer.shadowMap.needsUpdate = true;
     renderer.setAnimationLoop(loop);
   };
 
   function applyOverviewLimits() {
     controls.enablePan = true;
-    controls.minDistance = 2.5;
-    controls.maxDistance = 9;
-    controls.minPolarAngle = 0.35;
-    controls.maxPolarAngle = Math.PI / 2 - 0.08;
+    controls.minDistance = 2;
+    controls.maxDistance = 10;
+    controls.minPolarAngle = 0.4;
+    controls.maxPolarAngle = Math.PI / 2 - 0.06;
     controls.rotateSpeed = 0.6;
-    controls.autoRotate = false;
   }
 
   function applySeatedLimits() {
@@ -100,12 +114,12 @@
     controls.minDistance = 0.32;
     controls.maxDistance = 1.5;
     controls.minPolarAngle = 0.2;
-    controls.maxPolarAngle = 1.32; // never dip below the table top
+    controls.maxPolarAngle = 1.4;
     controls.rotateSpeed = 0.5;
   }
 
   // ---------------------------------------------------------------------------
-  // Geometry helpers
+  // Geometry & material helpers
   // ---------------------------------------------------------------------------
   function box(w, h, d, material, x = 0, y = 0, z = 0, { cast = true, receive = true } = {}) {
     const m = new T.Mesh(new T.BoxGeometry(w, h, d), material);
@@ -123,248 +137,292 @@
     return m;
   }
 
+  function plane(w, h, material, x, y, z, ry = 0) {
+    const m = new T.Mesh(new T.PlaneGeometry(w, h), material);
+    m.position.set(x, y, z);
+    m.rotation.y = ry;
+    m.receiveShadow = true;
+    return m;
+  }
+
   const std = (color, roughness = 0.6, metalness = 0, extra = {}) =>
     new T.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
-  // Shared materials
   const M = {};
   function materials() {
-    if (M.ready) return M;
-    M.walnut = std(0xffffff, 0.45, 0, { map: KG.textures.walnut() });
-    M.oak = std(0xc8945a, 0.55);
-    M.oakDouble = std(0xc8945a, 0.55, 0, { side: T.DoubleSide });
+    const Tx = KG.textures;
+    M.walnut = std(0xffffff, 0.42, 0, { map: Tx.walnut() });
+    M.darkWood = std(0x3a2418, 0.6);
+    M.crate = std(0xffffff, 0.85, 0, { map: Tx.crateWood() });
     M.blackMetal = std(0x1c1c1e, 0.35, 0.85);
     M.brass = std(0xc79a4b, 0.28, 1);
+    M.chrome = std(0xdddddd, 0.15, 1);
     M.ceramic = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.16, clearcoat: 0.8, side: T.DoubleSide });
-    M.green = std(0x1f4a35, 0.65);
-    M.marble = new T.MeshPhysicalMaterial({ color: 0xeeeae4, roughness: 0.22, clearcoat: 0.5 });
     M.leaf = std(0x2f6b34, 0.55, 0, { side: T.DoubleSide });
-    M.terracotta = std(0xb5643c, 0.85);
-    M.ready = true;
-    return M;
+    M.leafDark = std(0x1f4f26, 0.55, 0, { side: T.DoubleSide });
+    M.velvet = std(0xffffff, 0.95, 0, { map: Tx.velvet() });
+    M.leather = std(0xffffff, 0.42, 0, { map: Tx.leather() });
+    M.grassWall = std(0xffffff, 1, 0, { map: Tx.grass([70, 125, 40], 23, [5, 1.4]) });
+    M.grassCeil = std(0xffffff, 1, 0, { map: Tx.grass([60, 105, 35], 29, [3, 7]) });
+    M.grassOrange = std(0xffffff, 1, 0, { map: Tx.grass([200, 110, 50], 37, [2, 0.5]) });
+    M.grassPanel = std(0xffffff, 1, 0, { map: Tx.grass([80, 135, 45], 43, [2, 0.5]) });
+    M.greyBoards = std(0xffffff, 0.85, 0, { map: Tx.greyBoards() });
+    M.stone = std(0xffffff, 0.8, 0, { map: Tx.stonePanel() });
+    M.gold = std(0xd4a640, 0.3, 1);
+    M.glassClear = new T.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, roughness: 0.05 });
   }
 
   // ---------------------------------------------------------------------------
-  // Room shell: floor, walls, ceiling, windows
+  // Room shell
   // ---------------------------------------------------------------------------
   function buildRoom() {
-    materials();
-    const floor = new T.Mesh(new T.PlaneGeometry(W, D), std(0xffffff, 0.55, 0, { map: KG.textures.woodFloor() }));
+    const floor = new T.Mesh(new T.PlaneGeometry(W, D), std(0xffffff, 0.18, 0, { map: KG.textures.marble() }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    // Ceiling + exposed wooden beams
-    const ceiling = new T.Mesh(new T.PlaneGeometry(W, D), std(0x2a1f18, 0.9));
+    // artificial-grass ceiling
+    const ceiling = new T.Mesh(new T.PlaneGeometry(W, D), M.grassCeil);
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.y = H;
     scene.add(ceiling);
-    for (let x = -8; x <= 8; x += 4) scene.add(box(0.25, 0.3, D, std(0x4a3020, 0.8), x, H - 0.15, 0, { cast: false }));
 
-    const brick = std(0xffffff, 0.92, 0, { map: KG.textures.brick() });
-    const plaster = std(0xffffff, 0.95, 0, { map: KG.textures.plaster() });
-
-    // Back wall (brick feature wall)
-    const back = new T.Mesh(new T.PlaneGeometry(W, H), brick);
-    back.position.set(0, H / 2, -D / 2);
-    back.receiveShadow = true;
-    scene.add(back);
-    // Front wall
-    const front = new T.Mesh(new T.PlaneGeometry(W, H), plaster);
-    front.position.set(0, H / 2, D / 2);
-    front.rotation.y = Math.PI;
-    scene.add(front);
-    // Right wall
-    const right = new T.Mesh(new T.PlaneGeometry(D, H), plaster);
-    right.position.set(W / 2, H / 2, 0);
-    right.rotation.y = -Math.PI / 2;
-    right.receiveShadow = true;
-    scene.add(right);
-    // Left wall with large windows
-    const left = new T.Mesh(new T.PlaneGeometry(D, H), plaster);
-    left.position.set(-W / 2, H / 2, 0);
-    left.rotation.y = Math.PI / 2;
-    left.receiveShadow = true;
-    scene.add(left);
-
-    // Green wainscoting on side + front walls (brand colour)
-    scene.add(box(0.06, 1.1, D, M.green, W / 2 - 0.03, 0.55, 0, { cast: false }));
-    scene.add(box(0.06, 1.1, D, M.green, -W / 2 + 0.03, 0.55, 0, { cast: false }));
-    scene.add(box(W, 1.1, 0.06, M.green, 0, 0.55, D / 2 - 0.03, { cast: false }));
-    [W / 2 - 0.07, -W / 2 + 0.07].forEach((x) => scene.add(box(0.04, 0.05, D, M.brass, x, 1.12, 0, { cast: false })));
-
-    // Windows: dusk city view + dark mullions
-    const view = new T.MeshBasicMaterial({ map: KG.textures.windowView(), toneMapped: false });
-    view.color.setScalar(0.85);
-    [-4.2, 0, 4.2].forEach((z) => {
-      const glass = new T.Mesh(new T.PlaneGeometry(3.2, 2.4), view);
-      glass.position.set(-W / 2 + 0.02, 2.5, z);
-      glass.rotation.y = Math.PI / 2;
-      scene.add(glass);
-      const frame = std(0x16110d, 0.5, 0.4);
-      scene.add(box(0.12, 0.1, 3.4, frame, -W / 2 + 0.06, 3.75, z, { cast: false }));
-      scene.add(box(0.18, 0.1, 3.5, frame, -W / 2 + 0.08, 1.25, z, { cast: false }));
-      [-1.65, 0, 1.65].forEach((dz) => scene.add(box(0.12, 2.5, 0.08, frame, -W / 2 + 0.06, 2.5, z + dz, { cast: false })));
-      scene.add(box(0.12, 0.06, 3.3, frame, -W / 2 + 0.06, 2.9, z, { cast: false }));
+    // Right wall: grass with stepped grey textured panels and wall fans
+    scene.add(plane(D, H, M.grassWall, W / 2, H / 2, 0, -Math.PI / 2));
+    [[-7.5, 1.75, 5], [-1.5, 2.05, 4.5], [4.2, 1.75, 5]].forEach(([z, y, len]) => {
+      scene.add(box(0.05, 0.38, len, M.stone, W / 2 - 0.03, y, z, { cast: false }));
+      scene.add(box(0.05, 0.38, len * 0.7, M.stone, W / 2 - 0.03, y + 0.45, z + len * 0.1, { cast: false }));
     });
+    [-3.6, 2.6, 7.4].forEach((z) => wallFan(W / 2 - 0.15, 2.75, z, -Math.PI / 2));
+
+    // Left wall: grey wooden boards with vertical-garden panels (green / orange / green)
+    scene.add(plane(D, H, M.greyBoards, -W / 2, H / 2, 0, Math.PI / 2));
+    [-8.4, -0.9, 6.2].forEach((z) => {
+      const x = -W / 2 + 0.06;
+      scene.add(box(0.1, 0.65, 1.8, M.grassPanel, x, 2.75, z, { cast: false }));
+      scene.add(box(0.1, 0.5, 1.8, M.grassOrange, x, 2.18, z, { cast: false }));
+      scene.add(box(0.1, 0.65, 1.8, M.grassPanel, x, 1.6, z, { cast: false }));
+    });
+    wallFan(-W / 2 + 0.15, 2.75, -4.6, Math.PI / 2);
+
+    // skirting
+    scene.add(box(0.03, 0.1, D, M.darkWood, W / 2 - 0.015, 0.05, 0, { cast: false }));
+    scene.add(box(0.03, 0.1, D, M.darkWood, -W / 2 + 0.015, 0.05, 0, { cast: false }));
   }
 
-  // ---------------------------------------------------------------------------
-  // Coffee bar / counter on the back wall
-  // ---------------------------------------------------------------------------
-  function buildBar() {
-    const bar = new T.Group();
-    const z = -D / 2 + 1.25;
-    bar.add(box(8, 1.05, 0.7, M.walnut, 0, 0.525, z));
-    bar.add(box(8.2, 0.06, 0.85, M.marble, 0, 1.08, z));
-    bar.add(box(8, 0.08, 0.04, M.brass, 0, 0.2, z + 0.36, { cast: false }));
-    // vertical fluted panels on the counter front
-    for (let x = -3.85; x <= 3.86; x += 0.22) bar.add(box(0.12, 0.9, 0.03, M.oak, x, 0.55, z + 0.36, { cast: false }));
-
-    // Espresso machine
-    const chrome = std(0xdddddd, 0.15, 1);
-    bar.add(box(0.8, 0.45, 0.45, chrome, -2.2, 1.34, z - 0.05));
-    bar.add(box(0.82, 0.06, 0.47, std(0xb0302a, 0.4, 0.3), -2.2, 1.59, z - 0.05));
-    [-2.4, -2.0].forEach((x) => bar.add(cyl(0.03, 0.03, 0.12, M.blackMetal, x, 1.15, z + 0.12, 12)));
-    // Cake display dome
-    bar.add(cyl(0.3, 0.3, 0.03, M.oak, 1.6, 1.13, z));
-    const dome = new T.Mesh(
-      new T.SphereGeometry(0.28, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
-      new T.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, roughness: 0.05 })
-    );
-    dome.position.set(1.6, 1.145, z);
-    bar.add(dome);
-    bar.add(cyl(0.16, 0.16, 0.1, std(0x5a2c18, 0.8), 1.6, 1.2, z));
-    // Cups stack
-    for (let i = 0; i < 4; i++) bar.add(cyl(0.045, 0.035, 0.08, M.ceramic, 2.8 + (i % 2) * 0.1, 1.15 + Math.floor(i / 2) * 0.08, z));
-
-    // Back shelves with bottles & jars
-    const shelfZ = -D / 2 + 0.2;
-    [1.7, 2.3].forEach((y) => {
-      bar.add(box(6, 0.05, 0.35, M.oak, 0, y, shelfZ));
-      for (let x = -2.8; x <= 2.8; x += 0.28) {
-        const hue = [0x2f5a3a, 0x7a3b1d, 0xc9a65a, 0x3a2a4a, 0x8a1f1f][Math.floor(Math.abs(Math.sin(x * 7 + y)) * 5)];
-        const glass = new T.MeshPhysicalMaterial({ color: hue, roughness: 0.1, transparent: true, opacity: 0.85, clearcoat: 1 });
-        const h = 0.22 + Math.abs(Math.sin(x * 3)) * 0.12;
-        bar.add(cyl(0.045, 0.05, h, glass, x, y + h / 2 + 0.025, shelfZ, 12));
-        bar.add(cyl(0.015, 0.02, 0.07, glass, x, y + h + 0.06, shelfZ, 8));
-      }
-    });
-
-    // Chalkboard menu
-    const board = new T.Mesh(
-      new T.PlaneGeometry(1.4, 1.75),
-      std(0xffffff, 0.9, 0, {
-        map: KG.textures.chalkboard(KG.menu.map((d) => [d.short, KG.formatINR(d.price)])),
-      })
-    );
-    board.position.set(4.6, 2.2, -D / 2 + 0.03);
-    bar.add(board);
-
-    // Neon sign with brand name
-    const neonTex = KG.textures.neonSign(KG.config.restaurantName, KG.config.tagline.toUpperCase());
-    const neon = new T.Mesh(
-      new T.PlaneGeometry(4.2, 1.05),
-      new T.MeshBasicMaterial({ map: neonTex, transparent: true, toneMapped: false })
-    );
-    neon.position.set(0, 3.35, -D / 2 + 0.05);
-    bar.add(neon);
-    const neonGlow = new T.PointLight(0x6dffb0, 1.6, 5, 2);
-    neonGlow.position.set(0, 3.3, -D / 2 + 0.8);
-    bar.add(neonGlow);
-
-    // Bar stools
-    for (let i = 0; i < 5; i++) {
-      const x = -3 + i * 1.5;
-      const stool = new T.Group();
-      stool.add(cyl(0.2, 0.2, 0.06, std(0x2a5a40, 0.7), 0, 0.75, 0));
-      stool.add(cyl(0.025, 0.03, 0.72, M.blackMetal, 0, 0.37, 0, 10));
-      stool.add(cyl(0.2, 0.22, 0.03, M.blackMetal, 0, 0.015, 0));
-      const ring = new T.Mesh(new T.TorusGeometry(0.16, 0.012, 8, 24), M.brass);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 0.3;
-      stool.add(ring);
-      stool.position.set(x, 0, z + 0.85);
-      bar.add(stool);
-    }
-    scene.add(bar);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Plants, wall art, sconces
-  // ---------------------------------------------------------------------------
-  function plant(x, z, scale = 1) {
+  /** Wall-mounted fan with spinning blades (as seen in the photos). */
+  function wallFan(x, y, z, ry) {
     const g = new T.Group();
-    g.add(cyl(0.28, 0.2, 0.55, M.terracotta, 0, 0.275, 0));
-    g.add(cyl(0.26, 0.26, 0.03, std(0x3a2617, 1), 0, 0.54, 0));
-    const leafGeo = new T.SphereGeometry(0.18, 10, 6);
-    for (let i = 0; i < 26; i++) {
-      const leaf = new T.Mesh(leafGeo, M.leaf);
-      const a = i * 2.39, r = 0.08 + (i % 5) * 0.05, h = 0.7 + (i / 26) * 1.0;
-      leaf.position.set(Math.cos(a) * r, h, Math.sin(a) * r);
-      leaf.scale.set(0.5, 0.12, 1.3);
-      leaf.rotation.set(0.4 + (i % 3) * 0.3, a, 0.3);
-      leaf.castShadow = true;
-      g.add(leaf);
+    g.add(box(0.12, 0.2, 0.08, M.blackMetal, 0, -0.1, -0.06));
+    const housing = new T.Mesh(new T.TorusGeometry(0.22, 0.012, 8, 32), M.blackMetal);
+    g.add(housing);
+    const grill = new T.Mesh(new T.CircleGeometry(0.22, 24), new T.MeshStandardMaterial({ color: 0x111111, transparent: true, opacity: 0.25, side: T.DoubleSide }));
+    grill.position.z = 0.03;
+    g.add(grill);
+    const blades = new T.Group();
+    for (let i = 0; i < 3; i++) {
+      const b = new T.Mesh(new T.SphereGeometry(0.1, 10, 6), M.blackMetal);
+      b.scale.set(0.45, 1, 0.12);
+      b.position.y = 0.1;
+      const holder = new T.Group();
+      holder.rotation.z = (i / 3) * Math.PI * 2;
+      holder.add(b);
+      blades.add(holder);
     }
-    g.position.set(x, 0, z);
-    g.scale.setScalar(scale);
+    blades.add(cyl(0.035, 0.035, 0.05, M.blackMetal, 0, 0, 0, 12));
+    blades.children[3].rotation.x = Math.PI / 2;
+    g.add(blades);
+    spinners.push(blades);
+    g.position.set(x, y, z);
+    g.rotation.y = ry;
+    g.rotation.x = 0.25;
     scene.add(g);
   }
 
-  function buildDecor() {
-    plant(-9.2, -6.2, 1.1);
-    plant(9.2, -6.2, 1.2);
-    plant(9.2, 6.2, 1);
-    plant(-9.2, 6.2, 1);
-    plant(-5.2, -6.3, 0.8);
+  // ---------------------------------------------------------------------------
+  // Entrance: bright glass frontage, Buddha statue, plants
+  // ---------------------------------------------------------------------------
+  function buildEntrance() {
+    const z = -D / 2;
+    // wall around the opening
+    scene.add(plane(W, H, M.grassWall, 0, H / 2, z, 0));
+    // bright daylight through the glass (slightly over-exposed like the photos)
+    const glow = new T.MeshBasicMaterial({ map: KG.textures.daylightStreet(), color: 0xfff4e0, toneMapped: false });
+    glow.color.multiplyScalar(1.25);
+    scene.add(plane(4.6, 2.7, glow, 0.2, 1.35, z + 0.02, 0));
+    // orange-brown door frame
+    const frame = std(0x9a5a2a, 0.55);
+    scene.add(box(4.9, 0.18, 0.15, frame, 0.2, 2.78, z + 0.08, { cast: false }));
+    [-2.25, 2.65].forEach((x) => scene.add(box(0.16, 2.8, 0.15, frame, x, 1.4, z + 0.08, { cast: false })));
+    scene.add(box(0.06, 2.7, 0.06, M.blackMetal, 0.2, 1.35, z + 0.06, { cast: false }));
 
-    // Framed art on the right wall
-    const palettes = [
-      ['#f1e4cf', '#2e6b4a', '#d98c4a', '#22313f'],
-      ['#22313f', '#f4b860', '#c0563b', '#e9dcc5'],
-      ['#e9dcc5', '#8a3b2b', '#2e6b4a', '#f4b860'],
-    ];
-    [-3.5, 0, 3.5].forEach((z, i) => {
-      const frame = box(0.05, 1.35, 1.05, std(0x1a1410, 0.4, 0.3), W / 2 - 0.05, 2.35, z, { cast: false });
-      scene.add(frame);
-      const art = new T.Mesh(new T.PlaneGeometry(0.9, 1.2), std(0xffffff, 0.8, 0, { map: KG.textures.art(i + 3, palettes[i]) }));
-      art.position.set(W / 2 - 0.08, 2.35, z);
-      art.rotation.y = -Math.PI / 2;
-      scene.add(art);
-    });
+    // Buddha statue on a pedestal (left of the entrance)
+    const b = new T.Group();
+    b.add(box(0.6, 0.7, 0.5, std(0x6b4a30, 0.7), 0, 0.35, 0));
+    const lotus = new T.Mesh(new T.CylinderGeometry(0.28, 0.22, 0.1, 16), M.gold);
+    lotus.position.y = 0.75;
+    b.add(lotus);
+    const legs = new T.Mesh(new T.SphereGeometry(0.26, 20, 12), M.gold);
+    legs.scale.set(1, 0.38, 0.75);
+    legs.position.y = 0.86;
+    b.add(legs);
+    const torso = new T.Mesh(new T.CapsuleGeometry(0.15, 0.22, 6, 14), M.gold);
+    torso.position.y = 1.1;
+    torso.scale.z = 0.75;
+    b.add(torso);
+    b.add(cyl(0.06, 0.07, 0.08, M.gold, 0, 1.33, 0, 12));
+    const head = new T.Mesh(new T.SphereGeometry(0.1, 18, 14), M.gold);
+    head.position.y = 1.44;
+    b.add(head);
+    const crown = new T.Mesh(new T.ConeGeometry(0.06, 0.16, 12), M.gold);
+    crown.position.y = 1.58;
+    b.add(crown);
+    b.traverse((o) => (o.castShadow = true));
+    b.position.set(-3.5, 0, z + 0.9);
+    b.rotation.y = 0.4;
+    scene.add(b);
+    obstacles.push({ x: -3.5, z: z + 0.9, hx: 0.45, hz: 0.4 });
 
-    // Wall sconces (warm wash on side walls)
-    [[-W / 2 + 0.15, -1.9], [-W / 2 + 0.15, 1.9], [W / 2 - 0.15, -1.75], [W / 2 - 0.15, 1.75]].forEach(([x, z]) => {
-      const s = new T.Mesh(
-        new T.SphereGeometry(0.09, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-        std(0xffe2b0, 0.4, 0, { emissive: 0xffb15e, emissiveIntensity: 2.2 })
-      );
-      s.position.set(x, 2.4, z);
-      s.rotation.x = Math.PI;
-      scene.add(s);
-      if (!isMobile) {
-        const l = new T.PointLight(0xffa860, 1.8, 4.5, 2);
-        l.position.set(x + Math.sign(-x) * 0.3, 2.3, z);
-        scene.add(l);
-      }
-    });
+    plantPot(-2.6, z + 0.7, 1.1);
+    plantPot(3.6, z + 0.7, 1.0);
   }
 
   // ---------------------------------------------------------------------------
-  // Tables, chairs, place settings, pendant lights
+  // Counter (dark wood with a grass panel, payment & delivery stickers)
   // ---------------------------------------------------------------------------
-  function chair(cushionMat) {
+  function buildCounter() {
     const g = new T.Group();
-    g.add(box(0.44, 0.04, 0.42, M.oak, 0, 0.45, 0));
-    g.add(box(0.42, 0.05, 0.4, cushionMat, 0, 0.495, 0));
-    [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]].forEach(([x, z]) => g.add(cyl(0.018, 0.015, 0.45, M.oak, x, 0.225, z, 8)));
-    // back rest (sits on +z side; chair faces -z)
-    [-0.19, 0.19].forEach((x) => g.add(cyl(0.018, 0.018, 0.48, M.oak, x, 0.7, 0.19, 8)));
-    const back = new T.Mesh(new T.CylinderGeometry(0.32, 0.32, 0.16, 20, 1, true, -0.65, 1.3), M.oakDouble);
-    back.position.set(0, 0.86, -0.12);
-    back.castShadow = true;
-    g.add(back);
+    const cx = 3.45, cz = -8.3;
+    g.add(box(0.65, 1.02, 1.9, M.walnut, 0, 0.51, 0));
+    g.add(box(0.8, 0.05, 2.0, M.walnut, -0.05, 1.045, 0));
+    // angled grass panel on the customer-facing side
+    const grass = new T.Mesh(new T.PlaneGeometry(1.0, 0.68), M.grassPanel);
+    grass.position.set(-0.331, 0.36, 0.38);
+    grass.rotation.y = -Math.PI / 2;
+    g.add(grass);
+    // stickers: GPay / Swiggy / QR
+    const Tx = KG.textures;
+    [['G Pay', '#ffffff', '#3c4043', -0.15], ['SWIGGY', '#fc8019', '#ffffff', 0.35], ['Scan & Pay', '#1d6b3a', '#ffffff', -0.62]].forEach(([label, bg, fg, z]) => {
+      const s = new T.Mesh(new T.PlaneGeometry(0.34, 0.2), new T.MeshStandardMaterial({ map: Tx.sticker(label, bg, fg), roughness: 0.5 }));
+      s.position.set(-0.331, 0.86, z);
+      s.rotation.y = -Math.PI / 2;
+      g.add(s);
+    });
+    // counter-top items: QR stand, glasses, bottle, register screen
+    g.add(box(0.03, 0.16, 0.12, std(0xffffff, 0.5), -0.25, 1.15, -0.6));
+    for (let i = 0; i < 3; i++) g.add(cyl(0.03, 0.025, 0.1, M.glassClear, -0.2 + i * 0.07, 1.12, 0.5, 14));
+    g.add(cyl(0.035, 0.035, 0.22, std(0xdfe8ee, 0.1, 0, { transparent: true, opacity: 0.6 }), 0.05, 1.18, 0.7, 14));
+    g.add(box(0.05, 0.3, 0.42, M.blackMetal, 0.15, 1.25, -0.1));
+    g.position.set(cx, 0, cz);
+    scene.add(g);
+    obstacles.push({ x: cx, z: cz, hx: 0.45, hz: 1.05 });
+
+    // Back-lit sign above the counter, styled like the restaurant facade
+    const sign = new T.Mesh(
+      new T.PlaneGeometry(2.6, 0.56),
+      new T.MeshBasicMaterial({ map: KG.textures.litSign(KG.config.restaurantName, 'RESTAURANT'), toneMapped: false })
+    );
+    sign.position.set(W / 2 - 0.04, 2.75, cz);
+    sign.rotation.y = -Math.PI / 2;
+    scene.add(sign);
+    const signGlow = new T.PointLight(0xfff0a0, 1.2, 4, 2);
+    signGlow.position.set(W / 2 - 0.8, 2.6, cz);
+    scene.add(signGlow);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Back wall: the restaurant's Buddha & elephant relief murals (real photos)
+  // ---------------------------------------------------------------------------
+  function buildBackWall() {
+    const z = D / 2;
+    scene.add(plane(W, H, M.greyBoards, 0, H / 2, z, Math.PI));
+    const murals = [
+      ['assets/photos/wall-elephants.png', -2.05, 590 / 327, ['#6b5a45', '#a89a85', '#4a3c2e', '#c9b48f']],
+      ['assets/photos/wall-buddha.png', 2.05, 626 / 336, ['#7a6248', '#b89c78', '#5a4632', '#d8c4a0']],
+    ];
+    murals.forEach(([url, x, aspect, palette], i) => {
+      const h = 2.05, w = Math.min(3.9, h * aspect);
+      const map = canUsePhotos ? KG.textures.photo(url) : KG.textures.art(90 + i, palette);
+      const m = plane(w, h, std(0xffffff, 0.85, 0, { map }), x, 1.75, z - 0.03, Math.PI);
+      scene.add(m);
+      scene.add(box(w + 0.12, h + 0.12, 0.04, M.darkWood, x, 1.75, z - 0.01, { cast: false }));
+      // warm picture lights
+      const lamp = new T.SpotLight(0xffd29a, 6, 4, 0.7, 0.8, 1.5);
+      lamp.position.set(x, 3.2, z - 0.9);
+      lamp.target.position.set(x, 1.6, z);
+      scene.add(lamp, lamp.target);
+    });
+    plantPot(-4.0, z - 0.5, 1.0);
+    plantPot(4.0, z - 0.5, 1.0);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Plants
+  // ---------------------------------------------------------------------------
+  /** Broad-leaf indoor plant (rubber plant / peace lily look). */
+  function leafCluster(count, height, spread, scale = 1) {
+    const g = new T.Group();
+    const geo = new T.SphereGeometry(0.11, 10, 6);
+    for (let i = 0; i < count; i++) {
+      const leaf = new T.Mesh(geo, i % 3 ? M.leaf : M.leafDark);
+      const a = i * 2.39, r = spread * (0.3 + (i % 4) * 0.22), h = height * (0.35 + (i / count) * 0.65);
+      leaf.position.set(Math.cos(a) * r, h, Math.sin(a) * r);
+      leaf.scale.set(0.55 * scale, 0.1 * scale, 1.5 * scale);
+      leaf.rotation.set(0.5 + (i % 3) * 0.25, a, 0.35);
+      leaf.castShadow = true;
+      g.add(leaf);
+      if (i % 2 === 0) {
+        const stem = cyl(0.006, 0.008, h, M.leafDark, Math.cos(a) * r * 0.5, h / 2, Math.sin(a) * r * 0.5, 4);
+        stem.castShadow = false;
+        g.add(stem);
+      }
+    }
+    return g;
+  }
+
+  function plantPot(x, z, scale = 1) {
+    const g = new T.Group();
+    g.add(cyl(0.24, 0.18, 0.5, std(0x2b2b2b, 0.6), 0, 0.25, 0));
+    g.add(leafCluster(22, 1.1, 0.3));
+    g.position.set(x, 0, z);
+    g.scale.setScalar(scale);
+    scene.add(g);
+    obstacles.push({ x, z, hx: 0.3 * scale, hz: 0.3 * scale });
+  }
+
+  /** Reclaimed-wood planter box with plants (sits between booths). */
+  function planterBox(x, z, w, d) {
+    const g = new T.Group();
+    g.add(box(w, 0.95, d, M.crate, 0, 0.475, 0));
+    g.add(box(w - 0.06, 0.02, d - 0.06, std(0x2a1c12, 1), 0, 0.95, 0, { cast: false }));
+    const n = Math.max(1, Math.round(w / 0.55));
+    for (let i = 0; i < n; i++) {
+      const c = leafCluster(12, 0.6, 0.16, 0.8);
+      c.position.set(-w / 2 + (i + 0.5) * (w / n), 0.95, 0);
+      g.add(c);
+    }
+    g.position.set(x, 0, z);
+    scene.add(g);
+    return g;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tables & seating
+  // ---------------------------------------------------------------------------
+  /** Bench seat facing -z (back on +z). style: 'velvet' | 'leather' */
+  function bench(style) {
+    const g = new T.Group();
+    const up = style === 'velvet' ? M.velvet : M.leather;
+    const w = 1.1;
+    g.add(box(w, 0.4, 0.46, M.darkWood, 0, 0.2, 0));                     // base
+    g.add(box(w - 0.02, 0.08, 0.46, up, 0, 0.44, 0));                    // seat cushion
+    g.add(box(w, 1.12, 0.1, style === 'velvet' ? M.darkWood : up, 0, 0.56, 0.24)); // back frame
+    if (style === 'velvet') {
+      // two individual high-back seats in red velvet, like the photos
+      [-0.27, 0.27].forEach((x) => g.add(box(0.5, 0.66, 0.06, up, x, 0.82, 0.18)));
+    } else {
+      g.add(box(w - 0.04, 0.6, 0.06, up, 0, 0.82, 0.18));
+    }
     return g;
   }
 
@@ -377,68 +435,60 @@
   }
 
   function buildTables() {
-    const cushions = [KG.textures.fabric('#2e5e45'), KG.textures.fabric('#b8743a'), KG.textures.fabric('#7a2f2f')].map(
-      (map) => std(0xffffff, 0.9, 0, { map })
-    );
     const menuTex = KG.textures.menuCard();
-    const ringGeo = new T.RingGeometry(0.98, 1.08, 64);
+    const ringGeo = new T.RingGeometry(1.12, 1.2, 64);
+    const rows = [-5.6, -3.0, -0.4, 2.2, 4.8];
     const layout = [
-      [-5, -2.4], [0, -2.4], [5, -2.4],
-      [-5, 2.1], [0, 2.1], [5, 2.1],
+      ...rows.map((z) => ({ x: 2.75, z, style: 'velvet' })),
+      ...rows.map((z) => ({ x: -2.75, z, style: 'leather' })),
     ];
 
-    layout.forEach(([x, z], i) => {
+    // planter boxes between back-to-back benches, plus at the row ends
+    [2.75, -2.75].forEach((x) => {
+      for (let i = 0; i < rows.length - 1; i++) planterBox(x, (rows[i] + rows[i + 1]) / 2, 1.1, 0.42);
+      planterBox(x, rows[rows.length - 1] + 1.35, 1.1, 0.4);
+      planterBox(x, rows[0] - 1.35, 1.1, 0.4);
+    });
+
+    layout.forEach(({ x, z, style }, i) => {
       const id = i + 1;
       const g = new T.Group();
       g.position.set(x, 0, z);
-      g.userData.tableId = id;
 
-      // Round walnut table
-      const top = cyl(0.62, 0.62, 0.045, M.walnut.clone(), 0, TABLE_H - 0.022, 0, 48);
+      // square dark-wood table on a box pedestal
+      const top = box(TABLE_W, 0.05, TABLE_D, M.walnut.clone(), 0, TABLE_H - 0.025, 0);
       g.add(top);
-      g.add(cyl(0.05, 0.06, TABLE_H - 0.05, M.blackMetal, 0, (TABLE_H - 0.05) / 2, 0, 16));
-      g.add(cyl(0.3, 0.32, 0.035, M.blackMetal, 0, 0.018, 0, 32));
+      g.add(box(0.42, TABLE_H - 0.05, 0.42, M.darkWood, 0, (TABLE_H - 0.05) / 2, 0));
 
-      // Chairs: guest seat on +z (facing the table) and one opposite; middle tables get 4
-      const cm = cushions[i % 3];
-      const seats = [[0, 0.82, 0], [0, -0.82, Math.PI]];
-      if (i === 1 || i === 4) seats.push([0.82, 0, Math.PI / 2], [-0.82, 0, -Math.PI / 2]);
-      seats.forEach(([cx, cz, ry]) => {
-        const c = chair(cm);
-        c.position.set(cx, 0, cz);
-        c.rotation.y = ry;
-        g.add(c);
-      });
+      // guest bench on +z (faces -z towards the entrance), second bench opposite
+      const near = bench(style);
+      near.position.z = 0.72;
+      g.add(near);
+      const far = bench(style);
+      far.position.z = -0.72;
+      far.rotation.y = Math.PI;
+      g.add(far);
 
-      // Place settings
+      // place settings
       const topY = TABLE_H + 0.001;
       const guestPlate = plate();
-      guestPlate.position.set(0, topY, 0.3);
+      guestPlate.position.set(0, topY, 0.2);
       g.add(guestPlate);
       const otherPlate = plate();
-      otherPlate.position.set(0, topY, -0.3);
+      otherPlate.position.set(0, topY, -0.2);
       g.add(otherPlate);
-      [0.3, -0.3].forEach((pz) => {
-        g.add(box(0.012, 0.004, 0.17, M.brass, -0.18, topY + 0.002, pz, { cast: false })); // fork
-        g.add(box(0.014, 0.004, 0.19, M.brass, 0.18, topY + 0.002, pz, { cast: false })); // knife
+      [0.2, -0.2].forEach((pz) => {
+        g.add(box(0.012, 0.004, 0.17, M.chrome, -0.2, topY + 0.002, pz, { cast: false }));
+        g.add(box(0.014, 0.004, 0.19, M.chrome, 0.2, topY + 0.002, pz, { cast: false }));
       });
-      // water glass
-      const glassMat = new T.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.2, roughness: 0.05 });
-      g.add(cyl(0.035, 0.03, 0.11, glassMat, 0.24, topY + 0.055, 0.12, 20));
-      // bud vase with flower & tea-light
-      g.add(cyl(0.02, 0.03, 0.1, std(0x3a6b5a, 0.1, 0, { transparent: true, opacity: 0.8 }), -0.12, topY + 0.05, -0.02, 16));
-      g.add(cyl(0.002, 0.002, 0.14, M.leaf, -0.12, topY + 0.15, -0.02, 4));
-      const bloom = new T.Mesh(new T.SphereGeometry(0.022, 10, 8), std(0xf4b860, 0.6));
-      bloom.position.set(-0.12, topY + 0.22, -0.02);
-      g.add(bloom);
-      g.add(cyl(0.025, 0.025, 0.03, std(0xffffff, 0.3), 0.08, topY + 0.015, -0.06, 16));
-      const flame = new T.Mesh(new T.SphereGeometry(0.008, 8, 8), new T.MeshBasicMaterial({ color: 0xffc070 }));
-      flame.scale.y = 1.8;
-      flame.position.set(0.08, topY + 0.045, -0.06);
-      flames.push(flame);
-      g.add(flame);
+      // upside-down glasses clustered at the corner (as in the photos)
+      [[-0.44, -0.27], [-0.37, -0.29], [-0.44, -0.2], [-0.37, -0.22]].forEach(([gx, gz]) =>
+        g.add(cyl(0.026, 0.032, 0.09, M.glassClear, gx, topY + 0.045, gz, 16))
+      );
+      // tissue holder
+      g.add(box(0.1, 0.06, 0.06, std(0xd8d0c0, 0.6), -0.42, topY + 0.03, 0.02));
 
-      // Folded "tent" menu card — clickable
+      // folded "tent" menu card — clickable
       const tent = new T.Group();
       const cardMat = new T.MeshStandardMaterial({ map: menuTex, roughness: 0.7 });
       const geo = new T.PlaneGeometry(0.1, 0.125);
@@ -449,17 +499,16 @@
       sideB.position.set(0, 0.06, -0.02);
       sideB.rotation.set(0.3, Math.PI, 0);
       [sideA, sideB].forEach((s) => { s.castShadow = true; tent.add(s); });
-      tent.position.set(0.22, topY, -0.08);
+      tent.position.set(0.42, topY, -0.06);
       tent.rotation.y = -0.4;
-      tent.userData.menuTent = id;
       g.add(tent);
 
-      // Dish slot sits on the guest plate
+      // dish slot on the guest plate
       const slot = new T.Group();
-      slot.position.set(0, topY + 0.012, 0.3);
+      slot.position.set(0, topY + 0.012, 0.2);
       g.add(slot);
 
-      // Pulsing floor highlight ring
+      // pulsing floor highlight (stretched along z to wrap the benches)
       const ring = new T.Mesh(
         ringGeo,
         new T.MeshBasicMaterial({ color: 0xffc46b, transparent: true, opacity: 0.35, depthWrite: false, blending: T.AdditiveBlending })
@@ -468,72 +517,61 @@
       ring.position.y = 0.012;
       g.add(ring);
 
-      // Pendant lamp
-      const lampY = 2.35;
+      // small black cylinder pendant above the table
+      const lampY = 2.5;
       g.add(cyl(0.006, 0.006, H - lampY, M.blackMetal, 0, lampY + (H - lampY) / 2, 0, 6));
-      const shadePts = [[0.02, 0.18], [0.05, 0.16], [0.12, 0.08], [0.2, 0.0], [0.205, -0.005]].map(([a, b]) => new T.Vector2(a, b));
-      const shade = new T.Mesh(new T.LatheGeometry(shadePts, 32), new T.MeshStandardMaterial({ color: 0x1f3a2c, roughness: 0.4, metalness: 0.6, side: T.DoubleSide }));
-      shade.position.y = lampY - 0.1;
+      const shade = cyl(0.06, 0.06, 0.18, std(0x141414, 0.4, 0.6), 0, lampY, 0, 20);
+      shade.castShadow = false;
       g.add(shade);
-      const bulb = new T.Mesh(new T.SphereGeometry(0.05, 16, 12), new T.MeshStandardMaterial({ color: 0xffe0b0, emissive: 0xffb466, emissiveIntensity: 4 }));
-      bulb.position.y = lampY - 0.11;
+      const bulb = new T.Mesh(new T.CircleGeometry(0.05, 20), new T.MeshBasicMaterial({ color: 0xffe2b0, toneMapped: false }));
+      bulb.rotation.x = Math.PI / 2;
+      bulb.position.y = lampY - 0.091;
       g.add(bulb);
-
-      const spot = new T.SpotLight(0xffb46b, 13, 7, 0.95, 0.85, 1.8);
-      spot.position.set(0, lampY - 0.12, 0);
-      spot.target.position.set(0, 0, 0);
-      g.add(spot.target);
-      spot.castShadow = !isMobile || i < 2;
-      spot.shadow.mapSize.set(isMobile ? 512 : 1024, isMobile ? 512 : 1024);
-      spot.shadow.bias = -0.0004;
-      spot.shadow.normalBias = 0.02;
-      spot.shadow.radius = 4;
-      spot.shadow.camera.near = 0.2;
-      spot.shadow.camera.far = 4;
-      g.add(spot);
+      if (!isMobile || i % 2 === 0) {
+        const spot = new T.SpotLight(0xffc98a, isMobile ? 9 : 7, 5, 0.7, 0.9, 1.6);
+        spot.position.set(0, lampY - 0.1, 0);
+        spot.target.position.set(0, 0, 0);
+        g.add(spot, spot.target);
+      }
 
       scene.add(g);
       g.traverse((o) => { if (o.isMesh) o.userData.tableId = id; });
       tent.traverse((o) => { o.userData.menuTent = id; });
       pickables.push(g);
+      obstacles.push({ x, z, hx: TABLE_W / 2 + 0.05, hz: 1.0 });
 
-      tables.push({
-        id,
-        group: g,
-        top,
-        ring,
-        slot,
-        tent,
-        seats: seats.length,
-        center: new T.Vector3(x, TABLE_H, z),
-        dish: null,
-        dishId: null,
-      });
+      tables.push({ id, group: g, top, ring, slot, tent, style, seats: 4, center: new T.Vector3(x, TABLE_H, z), dish: null, dishId: null, occupied: false });
     });
   }
 
   // ---------------------------------------------------------------------------
-  // Global lighting
+  // Lighting
   // ---------------------------------------------------------------------------
   function buildLights() {
-    scene.add(new T.HemisphereLight(0xffe0c0, 0x2a1c12, 0.75));
+    scene.add(new T.HemisphereLight(0xf4f1e6, 0x3a3428, 0.9));
 
-    // Soft dusk light through the windows
-    const dir = new T.DirectionalLight(0xffc89a, 0.6);
-    dir.position.set(-12, 6, 2);
-    dir.target.position.set(0, 0, 0);
-    scene.add(dir, dir.target);
+    // One room-wide shadow caster (soft daylight from the entrance side).
+    // A single shadow map keeps this fast on phones.
+    const sun = new T.DirectionalLight(0xfff3df, 1.3);
+    sun.position.set(-2, 9, -9);
+    sun.target.position.set(0, 0, 1);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
+    Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 13, bottom: -13, near: 1, far: 30 });
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.03;
+    sun.shadow.radius = 3;
+    scene.add(sun, sun.target);
 
-    // Warm bar under-lighting
-    [-2.5, 2.5].forEach((x) => {
-      const p = new T.PointLight(0xffa860, 2.5, 5, 2);
-      p.position.set(x, 1.9, -D / 2 + 1.6);
-      scene.add(p);
-    });
+    // Daylight spilling in through the glass entrance
+    const door = new T.SpotLight(0xfff1dc, 40, 14, 0.8, 0.9, 1.4);
+    door.position.set(0.2, 2.6, -D / 2 + 0.3);
+    door.target.position.set(0, 0, -4);
+    scene.add(door, door.target);
   }
 
   // ---------------------------------------------------------------------------
-  // Input: hover / click picking, walk controls
+  // Input
   // ---------------------------------------------------------------------------
   function bindInput(container) {
     const el = renderer.domElement;
@@ -545,7 +583,7 @@
         walk.dragging = true;
         walk.lastX = e.clientX;
         walk.lastY = e.clientY;
-        el.setPointerCapture(e.pointerId);
+        try { el.setPointerCapture(e.pointerId); } catch (err) { /* synthetic events */ }
       }
     });
 
@@ -641,23 +679,14 @@
 
   function tweenCamera(toPos, toTarget, toFov, duration, done) {
     controls.enabled = false;
-    tween = {
-      fromPos: camera.position.clone(),
-      fromTarget: currentTarget(),
-      fromFov: camera.fov,
-      toPos, toTarget, toFov,
-      t: 0,
-      duration,
-      done,
-    };
+    tween = { fromPos: camera.position.clone(), fromTarget: currentTarget(), fromFov: camera.fov, toPos, toTarget, toFov, t: 0, duration, done };
   }
 
   function stepTween(dt) {
     if (!tween) return;
     tween.t = Math.min(1, tween.t + dt / tween.duration);
     const k = ease(tween.t);
-    // Lift the path into a gentle arc so we never clip through furniture.
-    const arc = Math.sin(k * Math.PI) * 0.6;
+    const arc = Math.sin(k * Math.PI) * 0.35; // gentle lift over the benches
     camera.position.lerpVectors(tween.fromPos, tween.toPos, k);
     camera.position.y += arc;
     const tgt = new T.Vector3().lerpVectors(tween.fromTarget, tween.toTarget, k);
@@ -674,15 +703,13 @@
 
   S.sitAt = function (id) {
     const t = tables.find((tb) => tb.id === id);
-    if (!t) return;
-    if (!seated) {
-      preSeatPose = { pos: camera.position.clone(), target: currentTarget(), fov: camera.fov, mode };
-    }
+    if (!t || t.occupied) return;
+    if (!seated) preSeatPose = { pos: camera.position.clone(), target: currentTarget(), fov: camera.fov, mode };
     setHover(null);
     seated = t;
     const plateWorld = t.slot.getWorldPosition(new T.Vector3());
-    // Fairly level gaze: the plate sits low in frame, the waiter across the table stays visible.
-    const eye = new T.Vector3(t.center.x, 1.3, t.center.z + 1.12);
+    // Seated on the near bench: plate low in frame, the hall and waiter visible ahead.
+    const eye = new T.Vector3(t.center.x, 1.26, t.center.z + 0.86);
     const target = plateWorld.clone().add(new T.Vector3(0, 0.16, -0.42));
     cb.onSeatStart && cb.onSeatStart(id);
     tweenCamera(eye, target, isMobile ? 62 : 54, 1.7, () => {
@@ -713,13 +740,13 @@
     if (seated || tween || m === mode) return mode;
     mode = m;
     if (m === 'walk') {
-      const start = new T.Vector3(0, 1.6, 5.4);
-      tweenCamera(start, new T.Vector3(0, 1.35, 0), 65, 1.2, () => {
+      // step in through the entrance, looking down the hall
+      tweenCamera(new T.Vector3(0.2, 1.6, -9.6), new T.Vector3(0.2, 1.4, -5), 65, 1.4, () => {
         controls.enabled = false;
         syncWalkFromCamera();
       });
     } else {
-      tweenCamera(OVERVIEW.pos.clone(), OVERVIEW.target.clone(), OVERVIEW.fov, 1.2, () => {
+      tweenCamera(OVERVIEW.pos.clone(), OVERVIEW.target.clone(), OVERVIEW.fov, 1.4, () => {
         controls.enabled = true;
         applyOverviewLimits();
       });
@@ -741,13 +768,63 @@
     return (best || tables[0]).id;
   };
 
+  function syncWalkFromCamera() {
+    const dir = new T.Vector3();
+    camera.getWorldDirection(dir);
+    walk.yaw = Math.atan2(-dir.x, -dir.z);
+    walk.pitch = Math.asin(Math.max(-1, Math.min(1, dir.y)));
+  }
+
+  function stepWalk(dt) {
+    if (mode !== 'walk' || seated || tween) return;
+    const k = walk.keys;
+    const fwd = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) - walk.joy.y;
+    const side = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0) + walk.joy.x;
+    const speed = k.ShiftLeft || k.ShiftRight ? 3.2 : 1.7;
+    const forward = new T.Vector3(-Math.sin(walk.yaw), 0, -Math.cos(walk.yaw));
+    const right = new T.Vector3(-forward.z, 0, forward.x);
+    const want = forward.multiplyScalar(fwd).add(right.multiplyScalar(side));
+    if (want.lengthSq() > 1) want.normalize();
+    want.multiplyScalar(speed);
+    walk.vel.lerp(want, Math.min(1, dt * 8));
+    camera.position.addScaledVector(walk.vel, dt);
+    walkDistance += walk.vel.length() * dt;
+
+    // collision: room bounds + furniture rectangles
+    const p = camera.position;
+    const R = 0.25;
+    p.x = Math.max(-W / 2 + 0.4, Math.min(W / 2 - 0.4, p.x));
+    p.z = Math.max(-D / 2 + 0.5, Math.min(D / 2 - 0.5, p.z));
+    obstacles.forEach((o) => {
+      const dx = p.x - o.x, dz = p.z - o.z;
+      const ox = o.hx + R - Math.abs(dx), oz = o.hz + R - Math.abs(dz);
+      if (ox > 0 && oz > 0) {
+        if (ox < oz) p.x += Math.sign(dx || 1) * ox;
+        else p.z += Math.sign(dz || 1) * oz;
+      }
+    });
+    const moving = walk.vel.length();
+    p.y = 1.6 + Math.sin(performance.now() * 0.009) * 0.018 * Math.min(1, moving / 1.7);
+
+    camera.rotation.order = 'YXZ';
+    camera.rotation.set(walk.pitch, walk.yaw, 0);
+  }
+
+  function clampOrbit() {
+    if (mode !== 'orbit' || seated || tween) return;
+    const p = camera.position;
+    p.x = Math.max(-W / 2 + 0.3, Math.min(W / 2 - 0.3, p.x));
+    p.z = Math.max(-D / 2 + 0.3, Math.min(D / 2 - 0.3, p.z));
+    p.y = Math.max(0.6, Math.min(H - 0.2, p.y));
+    const tg = controls.target;
+    tg.x = Math.max(-3.5, Math.min(3.5, tg.x));
+    tg.z = Math.max(-9.5, Math.min(9.5, tg.z));
+    tg.y = Math.max(0.3, Math.min(2, tg.y));
+  }
+
   // ---------------------------------------------------------------------------
   // Extension API used by people.js and game.js
   // ---------------------------------------------------------------------------
-  const updaters = [];
-  let walkDistance = 0;
-
-  /** Adds an object to the world; pass onPick to make it clickable. */
   S.add = function (obj, onPick) {
     scene.add(obj);
     if (onPick) {
@@ -763,11 +840,10 @@
     if (i >= 0) pickables.splice(i, 1);
   };
 
-  /** Registers fn(dt, time) to run every frame. */
   S.onUpdate = (fn) => updaters.push(fn);
   S.getCamera = () => camera;
   S.getWalkDistance = () => walkDistance;
-  S.getTables = () => tables.map((t) => ({ id: t.id, center: t.center.clone(), occupied: !!t.occupied, seats: t.seats }));
+  S.getTables = () => tables.map((t) => ({ id: t.id, center: t.center.clone(), occupied: !!t.occupied, seats: t.seats, style: t.style }));
 
   /** Projects a world position to screen pixels (null when behind the camera). */
   S.project = function (v, allowOffscreen = false) {
@@ -785,68 +861,15 @@
     if (!t) return;
     t.occupied = true;
     const topY = TABLE_H + 0.013;
-    [[front, 0.3], [back, -0.3]].forEach(([dish, z]) => {
+    [[front, 0.2], [back, -0.2]].forEach(([dish, z]) => {
       if (!dish) return;
       const d = KG.food.create(dish);
       d.position.set(0, topY, z);
       d.rotation.y = Math.random() * Math.PI * 2;
       t.group.add(d);
     });
+    renderer.shadowMap.needsUpdate = true;
   };
-
-  function syncWalkFromCamera() {
-    const dir = new T.Vector3();
-    camera.getWorldDirection(dir);
-    walk.yaw = Math.atan2(-dir.x, -dir.z);
-    walk.pitch = Math.asin(Math.max(-1, Math.min(1, dir.y)));
-  }
-
-  function stepWalk(dt) {
-    if (mode !== 'walk' || seated || tween) return;
-    const k = walk.keys;
-    let fwd = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) - walk.joy.y;
-    let side = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0) + walk.joy.x;
-    const speed = k.ShiftLeft || k.ShiftRight ? 3.4 : 1.8;
-    const forward = new T.Vector3(-Math.sin(walk.yaw), 0, -Math.cos(walk.yaw));
-    const right = new T.Vector3(-forward.z, 0, forward.x);
-    const want = forward.multiplyScalar(fwd).add(right.multiplyScalar(side));
-    if (want.lengthSq() > 1) want.normalize();
-    want.multiplyScalar(speed);
-    walk.vel.lerp(want, Math.min(1, dt * 8));
-    camera.position.addScaledVector(walk.vel, dt);
-    walkDistance += walk.vel.length() * dt;
-
-    // Simple collision: room bounds, bar counter and table discs
-    const p = camera.position;
-    p.x = Math.max(-W / 2 + 0.5, Math.min(W / 2 - 0.5, p.x));
-    p.z = Math.max(-D / 2 + 2.3, Math.min(D / 2 - 0.5, p.z));
-    tables.forEach((t) => {
-      const dx = p.x - t.center.x, dz = p.z - t.center.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 1.15 && dist > 0.0001) {
-        p.x = t.center.x + (dx / dist) * 1.15;
-        p.z = t.center.z + (dz / dist) * 1.15;
-      }
-    });
-    // subtle head-bob
-    const moving = walk.vel.length();
-    p.y = 1.6 + Math.sin(performance.now() * 0.009) * 0.018 * Math.min(1, moving / 1.8);
-
-    camera.rotation.order = 'YXZ';
-    camera.rotation.set(walk.pitch, walk.yaw, 0);
-  }
-
-  function clampOrbit() {
-    if (mode !== 'orbit' || seated || tween) return;
-    const p = camera.position;
-    p.x = Math.max(-W / 2 + 0.4, Math.min(W / 2 - 0.4, p.x));
-    p.z = Math.max(-D / 2 + 0.4, Math.min(D / 2 - 0.4, p.z));
-    p.y = Math.max(0.6, Math.min(H - 0.3, p.y));
-    const tg = controls.target;
-    tg.x = Math.max(-7, Math.min(7, tg.x));
-    tg.z = Math.max(-5, Math.min(5, tg.z));
-    tg.y = Math.max(0.3, Math.min(2, tg.y));
-  }
 
   // ---------------------------------------------------------------------------
   // Dish spawning / swapping on the seated plate
@@ -855,27 +878,21 @@
     const t = seated;
     if (!t) return false;
     if (t.dishId === dishId && t.dish) {
-      popIn(t.dish); // re-trigger the pop for feedback
+      t.dish.userData.pop = { t: 0 };
       return true;
     }
-    const old = t.dish;
+    if (t.dish) outgoing.push({ obj: t.dish, t: 0 });
     const fresh = KG.food.create(dishId);
     fresh.scale.setScalar(0.001);
+    fresh.userData.pop = { t: 0 };
     t.slot.add(fresh);
     t.dish = fresh;
     t.dishId = dishId;
-    if (old) outgoing.push({ obj: old, t: 0 });
-    popIn(fresh);
     sparkle(t);
-    // re-aim the camera at the new dish (tall drinks need a higher target)
     const tall = dishId === 'cold-coffee';
     controls.target.copy(t.slot.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, tall ? 0.14 : 0.07, -0.18)));
     return true;
   };
-
-  function popIn(obj) {
-    obj.userData.pop = { t: 0 };
-  }
 
   function stepDishes(dt) {
     tables.forEach((t) => {
@@ -890,8 +907,7 @@
         t.dish.position.y = (1 - x) * 0.12;
         if (pop.t >= 1) delete t.dish.userData.pop;
       }
-      // slow turntable spin so the dish can be inspected hands-free
-      if (t === seated) t.dish.rotation.y += dt * 0.35;
+      if (t === seated) t.dish.rotation.y += dt * 0.35; // turntable
     });
     for (let i = outgoing.length - 1; i >= 0; i--) {
       const o = outgoing[i];
@@ -900,23 +916,18 @@
       o.obj.position.y = o.t * 0.08;
       if (o.t >= 1) {
         o.obj.removeFromParent();
-        disposeTree(o.obj);
+        o.obj.traverse((n) => {
+          if (n.geometry) n.geometry.dispose();
+          if (n.material) [].concat(n.material).forEach((m) => m.dispose());
+        });
         outgoing.splice(i, 1);
       }
     }
   }
 
-  function disposeTree(obj) {
-    obj.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
-      if (o.material) [].concat(o.material).forEach((m) => m.dispose());
-    });
-  }
-
   /** Golden sparkle burst + steam for hot dishes. */
   function sparkle(t) {
     const base = t.slot.getWorldPosition(new T.Vector3());
-    const hot = KG.menuById[t.dishId] && KG.menuById[t.dishId].hot;
     for (let i = 0; i < 18; i++) {
       const sp = new T.Sprite(new T.SpriteMaterial({ map: softDot, color: 0xffd38a, transparent: true, depthWrite: false, blending: T.AdditiveBlending }));
       sp.position.copy(base).add(new T.Vector3(0, 0.05, 0));
@@ -924,13 +935,13 @@
       const a = Math.random() * Math.PI * 2;
       sp.userData = { v: new T.Vector3(Math.cos(a) * 0.35, 0.3 + Math.random() * 0.4, Math.sin(a) * 0.35), life: 0.8, age: 0, kind: 'spark' };
       scene.add(sp);
-      steamParticles.push(sp);
+      particles.push(sp);
     }
-    t.steam = hot ? 1 : 0;
+    const dish = KG.menuById[t.dishId];
+    t.steam = dish && dish.hot ? 1 : 0;
   }
 
   function stepParticles(dt) {
-    // continuous steam for the seated hot dish
     if (seated && seated.steam && Math.random() < dt * 14) {
       const base = seated.slot.getWorldPosition(new T.Vector3());
       const sp = new T.Sprite(new T.SpriteMaterial({ map: softDot, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
@@ -938,10 +949,10 @@
       sp.scale.setScalar(0.04);
       sp.userData = { v: new T.Vector3((Math.random() - 0.5) * 0.02, 0.09, 0), life: 2.2, age: 0, kind: 'steam' };
       scene.add(sp);
-      steamParticles.push(sp);
+      particles.push(sp);
     }
-    for (let i = steamParticles.length - 1; i >= 0; i--) {
-      const p = steamParticles[i];
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
       const u = p.userData;
       u.age += dt;
       const k = u.age / u.life;
@@ -957,7 +968,7 @@
       if (k >= 1) {
         scene.remove(p);
         p.material.dispose();
-        steamParticles.splice(i, 1);
+        particles.splice(i, 1);
       }
     }
   }
@@ -966,17 +977,14 @@
   S.menuAnchorScreenPos = function () {
     if (!seated || tween) return null;
     const v = seated.tent.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, 0.2, 0));
-    v.project(camera);
-    if (v.z > 1) return null;
-    const c = renderer.domElement;
-    return { x: ((v.x + 1) / 2) * c.clientWidth, y: ((1 - v.y) / 2) * c.clientHeight };
+    return S.project(v);
   };
 
   // ---------------------------------------------------------------------------
   // Render loop
   // ---------------------------------------------------------------------------
   function loop() {
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const dt = Math.min(clock.getDelta(), 0.1);
     const time = clock.elapsedTime;
 
     stepTween(dt);
@@ -986,19 +994,18 @@
     stepDishes(dt);
     stepParticles(dt);
 
-    // pulsing highlight rings (hidden at the table you're sitting at)
     tables.forEach((t, i) => {
       const isHover = t === hovered;
       t.ring.visible = t !== seated && !t.occupied;
-      const pulse = 0.22 + Math.sin(time * 2.4 + i) * 0.12;
-      t.ring.material.opacity = isHover ? 0.85 : pulse;
-      const s = isHover ? 1.06 : 1;
-      t.ring.scale.lerp(new T.Vector3(s, s, s), 0.2);
+      t.ring.material.opacity = isHover ? 0.85 : 0.22 + Math.sin(time * 2.4 + i) * 0.12;
+      const s = isHover ? 1.05 : 1;
+      t.ring.scale.set(0.62 * s, s, 1); // stretched oval around table + benches
     });
-
-    // candle flicker
-    flames.forEach((f, i) => (f.scale.y = 1.6 + Math.sin(time * 18 + i * 7) * 0.25 + Math.random() * 0.15));
+    spinners.forEach((b) => (b.rotation.z += dt * 14));
     updaters.forEach((fn) => fn(dt, time));
+
+    // Shadows only need refreshing a few times a second (people & dishes move slowly)
+    if (++frame % 6 === 0) renderer.shadowMap.needsUpdate = true;
 
     renderer.render(scene, camera);
     cb.onFrame && cb.onFrame();
