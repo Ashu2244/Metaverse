@@ -33,8 +33,18 @@
           onSeated,
           onStood,
           onMenuTent: () => openMenu(),
+          onOccupied: (id) => toast(`Table ${id} is occupied — pick a glowing table ✨`),
           onFrame,
         });
+        KG.people.init({
+          onWaiterClick: () => {
+            openChat();
+            KG.people.waiter.wave();
+            KG.people.waiter.say('Yes? How can I help you? 😊', 3);
+            KG.game.track('hello');
+          },
+        });
+        KG.game.init({ toast, onReward: (d) => KG.cart.setDiscount(d) });
         $('#progress-bar').style.width = '100%';
         $('#loader-status').textContent = 'Your table is ready.';
         const btn = $('#enter-btn');
@@ -64,7 +74,9 @@
     setTimeout(() => {
       const g = KG.waiter.greeting();
       addBotMessage(g.text, g.chips);
-    }, 600);
+      KG.people.waiter.wave();
+      KG.people.waiter.say('Namaste! 🙏 Pick any glowing table — I\'ll come to you.', 5);
+    }, 900);
     setTimeout(() => $('#hint').classList.add('fade'), 9000);
   }
 
@@ -75,7 +87,9 @@
     const tip = $('#table-tip');
     if (!info) { tip.hidden = true; return; }
     tip.hidden = false;
-    tip.innerHTML = `<b>Table ${info.id}</b> · ${info.seats} seats — click to sit`;
+    tip.innerHTML = info.occupied
+      ? `<b>Table ${info.id}</b> · occupied`
+      : `<b>Table ${info.id}</b> · ${info.seats} seats — click to sit`;
     tip.style.left = info.x + 'px';
     tip.style.top = info.y + 'px';
   }
@@ -97,6 +111,11 @@
     $('#seat-bar').hidden = false;
     $('#status-line').textContent = `Seated at Table ${id}`;
     $('#cart-sub').textContent = `Dine-in · Table ${id}`;
+    KG.game.track('sit');
+    KG.people.waiter.goToTable(id, () => {
+      KG.people.waiter.wave();
+      KG.people.waiter.say(`Welcome to Table ${id}! Tap the menu card — or just ask me 😊`, 5);
+    });
     if (state.pendingDish) {
       const d = state.pendingDish;
       state.pendingDish = null;
@@ -112,6 +131,7 @@
     $('#status-line').textContent = 'Choose a glowing table';
     $('#seat-bar').hidden = true;
     $('#dish-card').hidden = true;
+    KG.people.waiter.goHome();
   }
 
   // Keep the "Open Menu" CTA glued to the 3D menu card on the table.
@@ -208,6 +228,8 @@
   function showDishOnTable(id) {
     KG.scene.showDish(id);
     renderDishCard(id);
+    KG.game.track('preview', id);
+    KG.people.waiter.serve();
   }
 
   function renderDishCard(id) {
@@ -247,6 +269,11 @@
     $('#cart-list').hidden = items.length === 0;
     $('#checkout').hidden = items.length === 0;
     $('#t-sub').textContent = f(subtotal);
+    const disc = KG.cart.getDiscount();
+    const { discount } = KG.cart.totals();
+    $('#t-disc-row').hidden = !discount;
+    if (disc) $('#t-disc-label').textContent = `🎟️ ${disc.code} (−${Math.round(disc.rate * 100)}%)`;
+    $('#t-disc').textContent = '−' + f(discount);
     $('#t-gst').textContent = KG.config.currency + gst.toFixed(2);
     $('#t-total').textContent = f(total);
 
@@ -308,6 +335,8 @@
     });
     window.open(link, '_blank', 'noopener');
     toast('Opening WhatsApp… 📲');
+    KG.game.track('order');
+    KG.people.waiter.say('Order sent to the kitchen! 👨‍🍳', 4);
     addBotMessage(`Your order **${orderId}** is ready to send on WhatsApp. Once you hit send, the kitchen starts cooking! 👨‍🍳`, ['Recommend a dessert']);
   }
 
@@ -356,9 +385,11 @@
     $('#chat-chips').innerHTML = '';
     const typing = addMessage('', 'bot');
     typing.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+    KG.game.track('hello');
     const reply = await KG.waiter.ask(text);
     typing.remove();
     addBotMessage(reply.text, reply.chips);
+    KG.people.waiter.say(reply.text);
   }
 
   // ---------------------------------------------------------------------------
@@ -459,6 +490,7 @@
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (state.cartOpen) closeCart();
+      else if (KG.game.isQuestsOpen()) KG.game.closeQuests();
       else if (state.menuOpen) closeMenu();
       else if (state.chatOpen) closeChat();
       else if (state.seatedTable) $('#seat-stand').click();

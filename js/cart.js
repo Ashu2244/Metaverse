@@ -64,10 +64,19 @@
 
   C.count = () => Object.values(lines).reduce((a, b) => a + b, 0);
 
+  // Reward discount unlocked through gameplay: { code, rate, label } or null
+  let discount = null;
+  C.setDiscount = function (d) {
+    discount = d && d.rate > 0 ? d : null;
+    listeners.forEach((fn) => fn({ type: 'discount' }));
+  };
+  C.getDiscount = () => discount;
+
   C.totals = function () {
     const subtotal = C.items().reduce((s, l) => s + l.lineTotal, 0);
-    const gst = Math.round(subtotal * KG.config.gstRate * 100) / 100;
-    return { subtotal, gst, total: Math.round(subtotal + gst) };
+    const off = discount ? Math.round(subtotal * discount.rate) : 0;
+    const gst = Math.round((subtotal - off) * KG.config.gstRate * 100) / 100;
+    return { subtotal, discount: off, gst, total: Math.round(subtotal - off + gst) };
   };
 
   /** Unique-enough order reference, e.g. KG-20261219-2231-7K2 */
@@ -81,7 +90,7 @@
   /** Plain-text order ticket formatted for WhatsApp (supports *bold*). */
   C.buildWhatsAppMessage = function ({ name, phone, table, orderType, notes, orderId }) {
     const f = KG.formatINR;
-    const { subtotal, gst, total } = C.totals();
+    const { subtotal, discount: off, gst, total } = C.totals();
     const out = [];
     out.push(`*New Order — ${KG.config.restaurantName}*`);
     out.push(`Order ID: ${orderId}`);
@@ -92,6 +101,7 @@
     C.items().forEach((l) => out.push(`${l.qty} x ${l.name}  —  ${f(l.lineTotal)}`));
     out.push('------------------------------');
     out.push(`Subtotal: ${f(subtotal)}`);
+    if (off) out.push(`Reward ${discount.code} (-${Math.round(discount.rate * 100)}%): -${f(off)}`);
     out.push(`GST (${Math.round(KG.config.gstRate * 100)}%): ${KG.config.currency}${gst.toFixed(2)}`);
     out.push(`*Total: ${f(total)}*`);
     if (notes) out.push('', `Notes: ${notes}`);

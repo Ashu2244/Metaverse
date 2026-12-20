@@ -586,31 +586,42 @@
     return hit ? hit.object : null;
   }
 
+  /** Walks up the parent chain looking for a custom click handler. */
+  function findPickHandler(obj) {
+    for (let o = obj; o; o = o.parent) if (o.userData.onPick) return o.userData.onPick;
+    return null;
+  }
+
   function updateHover(e, container) {
     if (tween) return;
     const obj = pick(e, container);
-    const t = obj ? tables.find((tb) => tb.id === obj.userData.tableId) : null;
+    const custom = obj && findPickHandler(obj);
+    const t = obj && !custom ? tables.find((tb) => tb.id === obj.userData.tableId) : null;
     const overTent = obj && seated && obj.userData.menuTent === seated.id;
-    renderer.domElement.style.cursor = (t && t !== seated) || overTent ? 'pointer' : '';
+    renderer.domElement.style.cursor = (t && t !== seated) || overTent || custom ? 'pointer' : '';
     setHover(t && t !== seated ? t : null, e.clientX, e.clientY);
   }
 
   function setHover(t, x, y) {
     if (hovered && hovered !== t) hovered.top.material.emissive.setHex(0x000000);
     hovered = t;
-    if (t) t.top.material.emissive.setHex(0x3a2008);
-    cb.onHoverTable && cb.onHoverTable(t ? { id: t.id, seats: t.seats, x, y } : null);
+    if (t && !t.occupied) t.top.material.emissive.setHex(0x3a2008);
+    cb.onHoverTable && cb.onHoverTable(t ? { id: t.id, seats: t.seats, occupied: t.occupied, x, y } : null);
   }
 
   function handleClick(e, container) {
     if (tween) return;
     const obj = pick(e, container);
     if (!obj) return;
+    const custom = findPickHandler(obj);
+    if (custom) return custom();
     if (seated && obj.userData.menuTent === seated.id) {
       cb.onMenuTent && cb.onMenuTent();
       return;
     }
     const id = obj.userData.tableId;
+    const t = tables.find((tb) => tb.id === id);
+    if (t && t.occupied) return cb.onOccupied && cb.onOccupied(id);
     if (id && (!seated || seated.id !== id)) S.sitAt(id);
   }
 
@@ -670,10 +681,11 @@
     setHover(null);
     seated = t;
     const plateWorld = t.slot.getWorldPosition(new T.Vector3());
-    const eye = new T.Vector3(t.center.x, 1.24, t.center.z + 0.98);
-    const target = plateWorld.clone().add(new T.Vector3(0, 0.05, -0.05));
+    // Fairly level gaze: the plate sits low in frame, the waiter across the table stays visible.
+    const eye = new T.Vector3(t.center.x, 1.3, t.center.z + 1.12);
+    const target = plateWorld.clone().add(new T.Vector3(0, 0.16, -0.42));
     cb.onSeatStart && cb.onSeatStart(id);
-    tweenCamera(eye, target, isMobile ? 58 : 48, 1.7, () => {
+    tweenCamera(eye, target, isMobile ? 62 : 54, 1.7, () => {
       controls.enabled = true;
       applySeatedLimits();
       cb.onSeated && cb.onSeated(id);
@@ -719,14 +731,67 @@
   S.getSeated = () => (seated ? seated.id : null);
   S.setJoystick = (x, y) => { walk.joy.x = x; walk.joy.y = y; };
 
-  /** Closest table to the camera — used when a dish is previewed before sitting. */
+  /** Closest free table to the camera — used when a dish is previewed before sitting. */
   S.nearestTableId = function () {
-    let best = tables[0], bd = Infinity;
+    let best = null, bd = Infinity;
     tables.forEach((t) => {
       const d = t.center.distanceTo(camera.position);
-      if (d < bd) { bd = d; best = t; }
+      if (!t.occupied && d < bd) { bd = d; best = t; }
     });
-    return best.id;
+    return (best || tables[0]).id;
+  };
+
+  // ---------------------------------------------------------------------------
+  // Extension API used by people.js and game.js
+  // ---------------------------------------------------------------------------
+  const updaters = [];
+  let walkDistance = 0;
+
+  /** Adds an object to the world; pass onPick to make it clickable. */
+  S.add = function (obj, onPick) {
+    scene.add(obj);
+    if (onPick) {
+      obj.userData.onPick = onPick;
+      pickables.push(obj);
+    }
+    return obj;
+  };
+
+  S.remove = function (obj) {
+    obj.removeFromParent();
+    const i = pickables.indexOf(obj);
+    if (i >= 0) pickables.splice(i, 1);
+  };
+
+  /** Registers fn(dt, time) to run every frame. */
+  S.onUpdate = (fn) => updaters.push(fn);
+  S.getCamera = () => camera;
+  S.getWalkDistance = () => walkDistance;
+  S.getTables = () => tables.map((t) => ({ id: t.id, center: t.center.clone(), occupied: !!t.occupied, seats: t.seats }));
+
+  /** Projects a world position to screen pixels (null when behind the camera). */
+  S.project = function (v, allowOffscreen = false) {
+    const p = v.clone().project(camera);
+    if (p.z > 1) return null;
+    if (!allowOffscreen && (Math.abs(p.x) > 1.2 || Math.abs(p.y) > 1.2)) return null;
+    if (allowOffscreen && (Math.abs(p.x) > 2.5 || Math.abs(p.y) > 2.5)) return null;
+    const c = renderer.domElement;
+    return { x: ((p.x + 1) / 2) * c.clientWidth, y: ((1 - p.y) / 2) * c.clientHeight };
+  };
+
+  /** Marks a table as taken by other guests and serves dishes on its plates. */
+  S.setOccupied = function (id, { front, back } = {}) {
+    const t = tables.find((tb) => tb.id === id);
+    if (!t) return;
+    t.occupied = true;
+    const topY = TABLE_H + 0.013;
+    [[front, 0.3], [back, -0.3]].forEach(([dish, z]) => {
+      if (!dish) return;
+      const d = KG.food.create(dish);
+      d.position.set(0, topY, z);
+      d.rotation.y = Math.random() * Math.PI * 2;
+      t.group.add(d);
+    });
   };
 
   function syncWalkFromCamera() {
@@ -749,6 +814,7 @@
     want.multiplyScalar(speed);
     walk.vel.lerp(want, Math.min(1, dt * 8));
     camera.position.addScaledVector(walk.vel, dt);
+    walkDistance += walk.vel.length() * dt;
 
     // Simple collision: room bounds, bar counter and table discs
     const p = camera.position;
@@ -803,7 +869,7 @@
     sparkle(t);
     // re-aim the camera at the new dish (tall drinks need a higher target)
     const tall = dishId === 'cold-coffee';
-    controls.target.copy(t.slot.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, tall ? 0.1 : 0.03, 0)));
+    controls.target.copy(t.slot.getWorldPosition(new T.Vector3()).add(new T.Vector3(0, tall ? 0.14 : 0.07, -0.18)));
     return true;
   };
 
@@ -923,7 +989,7 @@
     // pulsing highlight rings (hidden at the table you're sitting at)
     tables.forEach((t, i) => {
       const isHover = t === hovered;
-      t.ring.visible = t !== seated;
+      t.ring.visible = t !== seated && !t.occupied;
       const pulse = 0.22 + Math.sin(time * 2.4 + i) * 0.12;
       t.ring.material.opacity = isHover ? 0.85 : pulse;
       const s = isHover ? 1.06 : 1;
@@ -932,6 +998,7 @@
 
     // candle flicker
     flames.forEach((f, i) => (f.scale.y = 1.6 + Math.sin(time * 18 + i * 7) * 0.25 + Math.random() * 0.15));
+    updaters.forEach((fn) => fn(dt, time));
 
     renderer.render(scene, camera);
     cb.onFrame && cb.onFrame();

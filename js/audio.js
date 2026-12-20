@@ -340,4 +340,24 @@
   };
 
   A.isPlaying = () => playing;
+
+  /** Bright little arpeggio for quest completions / level-ups (only when sound is on). */
+  A.chime = function (big) {
+    if (!ctx || !playing || fileAudio) return;
+    const notes = big ? [72, 76, 79, 84, 88] : [76, 79, 84];
+    notes.forEach((n, i) => {
+      const t = ctx.currentTime + i * 0.09;
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.value = mtof(n);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.09, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+      o.connect(g).connect(master);
+      g.connect(reverb);
+      o.start(t);
+      o.stop(t + 0.65);
+    });
+  };
 })();
