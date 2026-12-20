@@ -1,70 +1,48 @@
-# Kitchen Garden — 3D Restaurant & Digital Menu (prototype)
+# Kitchen Garden — See in 3D
 
-Walk into a 3D cafe, sit at a table, preview dishes in 3D on your plate, chat with an AI waiter, and send the order to the restaurant over WhatsApp.
+A one-page site for Kitchen Garden, Mohali. The homepage shows only the restaurant name and a **See in 3D** button, which opens a walkable 3D model of the dining hall.
 
-## Matched to the real restaurant
+Live: https://ashu2244.github.io/Metaverse/
 
-The dining hall is modelled from public photos of Kitchen Garden, Mohali. It has:
+## What's in it
 
-- a long hall with white marble tiles, artificial-grass walls and ceiling, a grey board wall with green and orange vertical-garden panels, and wall fans;
-- square dark-wood tables, with red velvet seats on one side and black leather booths on the other, separated by wooden planter boxes;
-- a bright glass entrance with a Buddha statue, plus a counter with a grass panel, payment stickers and the yellow "KITCHEN GARDEN" sign;
-- the restaurant's Buddha and elephant relief murals on the back wall, using the real photos in `assets/photos/`.
+- **Homepage:** the restaurant name, its real storefront photo and one "See in 3D" button. It's plain HTML and CSS, so it shows instantly while the 3D engine downloads in the background.
+- **3D view:** a model of the dining hall built from public photos of the restaurant: marble floor, grass walls and ceiling, red velvet seats and black leather booths, planter boxes, the glass entrance with the Buddha statue, the counter with its yellow sign, and the real Buddha and elephant murals. A waiter and a few guests make it feel lived-in.
+- **Controls:** a Home button, a **Look / Walk** toggle (WASD on desktop, a joystick on phones) and an ambient jazz-and-chatter sound toggle. Rendering pauses while the homepage is showing.
 
-The murals only load through a local server (Option B below). When you open `index.html` directly, the browser blocks photo textures, so placeholder art is shown instead. These photos are copyrighted, so get the restaurant's permission before publishing.
-
-## Game layer
-
-- **Arjun, the 3D waiter:** waits near the entrance and walks over when you sit. He speaks in a speech bubble, makes a serving gesture when a dish arrives, and opens the chat when you click him.
-- **Other guests:** some tables are occupied by animated diners with food in front of them.
-- **Quests and coins:** take a seat, talk to the waiter, preview dishes, walk 30 m, find 3 hidden golden spoons, and place an order (open the 🪙 button in the top bar).
-- **Levels unlock real discounts:** Regular gives 5% (`KGREG5`), Foodie 10% (`KGFOODIE10`) and VIP 15% (`KGVIP15`). The discount is applied in the cart and included in the WhatsApp order, so staff can verify it. Ask Arjun for a "hint" to find the spoons.
-
-## Run it
-
-**Option A: just open it.** Double-click `index.html`. An internet connection is needed for Three.js and the fonts, which load from a CDN.
-
-**Option B: local server (recommended, and needed to test on your phone)**
+## Run locally
 
 ```bash
 cd restaurant-prototype
 python -m http.server 5500        # or: npx serve .
 ```
 
-Open http://localhost:5500. On a phone on the same Wi-Fi, open `http://<your-PC-IP>:5500`.
+Then open http://localhost:5500. Use a local server rather than double-clicking `index.html`. Browsers block photo textures from `file://` pages, so the murals would fall back to placeholder art. The live site works because it's served over https.
 
-## Customise
+After editing JS or CSS, bump `APP_VERSION` and the `styles.css?v=` number in `index.html`, so browsers don't use cached copies.
 
-Everything is in `js/data.js`:
+## Publish an update to GitHub Pages
 
-| Setting | What it does |
-|---|---|
-| `whatsappNumber` | Number that receives orders (country code + number, digits only) |
-| `gstRate` | Tax on the bill (default 5%) |
-| `KG.menu` | Dishes, prices (INR), ingredients, allergens |
-| `llm.endpoint` | Optional OpenAI-compatible endpoint for the AI waiter (use your own backend proxy, never a real key in the browser) |
-| `ambientAudioUrl` | Optional mp3 to replace the synthesized jazz and chatter |
+From the repo root (`d:\metaverse`), after committing:
 
-After editing JS files, bump `APP_VERSION` in `index.html` so browsers don't use cached copies.
+```bash
+git subtree split --prefix restaurant-prototype -b gh-pages
+git push origin gh-pages
+```
 
 ## Files
 
-| File | Role |
+| File | Purpose |
 |---|---|
-| `index.html` | Page layout and CDN bootstrap |
-| `css/styles.css` | Glassmorphism UI with responsive bottom sheets on mobile |
-| `js/scene.js` | Room, furniture, lights, table picking, seated, orbit and walk cameras |
-| `js/people.js` | Waiter avatar (walking, gestures, speech bubble) and seated guests |
-| `js/game.js` | Quests, coins, levels, reward codes, golden spoons |
-| `js/food.js` | Procedural 3D dishes (swap these for `.glb` models later) |
-| `js/textures.js` | Canvas-generated wood, brick, plaster and signage |
-| `js/audio.js` | Web Audio jazz trio and cafe murmur |
-| `js/waiter.js` | Rule-based AI waiter with an optional LLM hook |
-| `js/cart.js` | Cart, GST, order ID, WhatsApp message |
-| `js/main.js` | UI wiring |
+| `index.html` | Homepage, 3D view controls, loading curtain, script loader |
+| `css/styles.css` | All styles |
+| `js/main.js` | Homepage ⇄ 3D view controller, Look/Walk, sound, joystick |
+| `js/scene.js` | The restaurant: room, furniture, lights, cameras |
+| `js/textures.js` | Procedural textures (marble, grass, leather, velvet…) and photo loading |
+| `js/people.js` | Waiter and guest avatars |
+| `js/food.js` | Dishes on the guests' tables |
+| `js/audio.js` | Generated jazz and cafe ambience |
+| `js/data.js` | Restaurant name and dish data |
+| `assets/photos/` | Storefront photo and the two wall murals |
 
-## Controls
-
-- **Orbit (default):** drag to rotate, scroll or pinch to zoom, right-drag to pan. Click a glowing table to sit down.
-- **Walk:** WASD or the arrow keys to move (Shift to go faster), drag to look. Phones get an on-screen joystick.
-- **Seated:** drag to inspect the dish. Esc or **Stand up** returns you to the room.
+The photos come from public sources. Get the restaurant's permission before promoting the site widely.

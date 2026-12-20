@@ -630,8 +630,10 @@
     return null;
   }
 
+  const seatingOn = () => cb.seating !== false;
+
   function updateHover(e, container) {
-    if (tween) return;
+    if (tween || !seatingOn()) return;
     const obj = pick(e, container);
     const custom = obj && findPickHandler(obj);
     const t = obj && !custom ? tables.find((tb) => tb.id === obj.userData.tableId) : null;
@@ -653,6 +655,7 @@
     if (!obj) return;
     const custom = findPickHandler(obj);
     if (custom) return custom();
+    if (!seatingOn()) return;
     if (seated && obj.userData.menuTent === seated.id) {
       cb.onMenuTent && cb.onMenuTent();
       return;
@@ -752,6 +755,28 @@
       });
     }
     return mode;
+  };
+
+  /** Cinematic dolly from high at the back of the hall down to the overview. */
+  S.intro = function () {
+    if (seated) return;
+    mode = 'orbit';
+    camera.position.set(0, 3.25, 10.6);
+    camera.fov = 68;
+    camera.updateProjectionMatrix();
+    controls.target.set(0, 1.4, -2);
+    camera.lookAt(controls.target);
+    tweenCamera(OVERVIEW.pos.clone(), OVERVIEW.target.clone(), OVERVIEW.fov, 2.4, () => {
+      controls.enabled = true;
+      applyOverviewLimits();
+    });
+  };
+
+  /** Stop / restart rendering (e.g. while the homepage covers the 3D view). */
+  S.pause = () => renderer.setAnimationLoop(null);
+  S.resume = () => {
+    clock.getDelta();
+    renderer.setAnimationLoop(loop);
   };
 
   S.getMode = () => mode;
@@ -996,7 +1021,7 @@
 
     tables.forEach((t, i) => {
       const isHover = t === hovered;
-      t.ring.visible = t !== seated && !t.occupied;
+      t.ring.visible = seatingOn() && t !== seated && !t.occupied;
       t.ring.material.opacity = isHover ? 0.85 : 0.22 + Math.sin(time * 2.4 + i) * 0.12;
       const s = isHover ? 1.05 : 1;
       t.ring.scale.set(0.62 * s, s, 1); // stretched oval around table + benches
