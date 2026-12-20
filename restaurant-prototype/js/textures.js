@@ -56,7 +56,7 @@
       ctx.stroke();
     }
     // a knot now and then
-    if (rand() > 0.7) {
+    if (rand() > 0.92) {
       const kx = x + rand() * w;
       const ky = y + h / 2;
       const g = ctx.createRadialGradient(kx, ky, 1, kx, ky, h * 0.35);

@@ -98,6 +98,21 @@
       return { text: pick(['My pleasure! 😊 Anything else I can get you?', 'Always happy to help. Enjoy your meal!']), chips: ['View my order', 'Recommend a dessert'] };
     }
 
+    // --- game: hints, coins, rewards ---
+    if (has(text, /\b(spoon|spoons|hint|hidden|treasure|secret)\b/)) {
+      return { text: KG.game.spoonHint(), chips: ['How do I earn coins?'] };
+    }
+    if (has(text, /\b(coin|coins|quest|quests|level|reward|rewards|discount|coupon|offer|points)\b/)) {
+      const r = KG.game.reward();
+      return {
+        text:
+          'Earn coins by exploring: take a seat, chat with me, preview dishes in 3D, walk around, and hunt for 3 hidden golden spoons 🥄. ' +
+          'Levels unlock real discounts — Regular 5%, Foodie 10%, VIP 15% — applied automatically to your order.' +
+          (r ? `\nYou already have **${r.code}** (${Math.round(r.rate * 100)}% off) 🎟️` : ''),
+        chips: ['Give me a hint', 'Recommend something'],
+      };
+    }
+
     // --- remove from order ---
     if (has(text, /\b(remove|cancel|delete|drop|don't want|dont want|no more|take off)\b/)) {
       if (!first) return { text: 'Sure — which item should I remove?', chips: KG.cart.items().map((l) => `Remove ${l.short}`) };

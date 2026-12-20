@@ -2,6 +2,13 @@
 
 Walk into a 3D cafe, sit at a table, preview dishes in 3D on your plate, chat with an AI waiter, and send the order to the restaurant over WhatsApp.
 
+## Game layer
+
+- **Arjun, the 3D waiter:** waits at the bar and walks over when you sit. He speaks in a speech bubble, makes a serving gesture when a dish arrives, and opens the chat when you click him.
+- **Other guests:** some tables are occupied by animated diners with food in front of them.
+- **Quests and coins:** take a seat, talk to the waiter, preview dishes, walk 30 m, find 3 hidden golden spoons, and place an order (open the 🪙 button in the top bar).
+- **Levels unlock real discounts:** Regular gives 5% (`KGREG5`), Foodie 10% (`KGFOODIE10`) and VIP 15% (`KGVIP15`). The discount is applied in the cart and included in the WhatsApp order, so staff can verify it. Ask Arjun for a "hint" to find the spoons.
+
 ## Run it
 
 **Option A: just open it.** Double-click `index.html`. An internet connection is needed for Three.js and the fonts, which load from a CDN.
@@ -36,6 +43,8 @@ After editing JS files, bump `APP_VERSION` in `index.html` so browsers don't use
 | `index.html` | Page layout and CDN bootstrap |
 | `css/styles.css` | Glassmorphism UI with responsive bottom sheets on mobile |
 | `js/scene.js` | Room, furniture, lights, table picking, seated, orbit and walk cameras |
+| `js/people.js` | Waiter avatar (walking, gestures, speech bubble) and seated guests |
+| `js/game.js` | Quests, coins, levels, reward codes, golden spoons |
 | `js/food.js` | Procedural 3D dishes (swap these for `.glb` models later) |
 | `js/textures.js` | Canvas-generated wood, brick, plaster and signage |
 | `js/audio.js` | Web Audio jazz trio and cafe murmur |
