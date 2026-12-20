@@ -146,7 +146,7 @@
 
     p.root.position.copy(HOME);
     p.root.rotation.y = 0;
-    KG.scene.add(p.root, onClick);
+    KG.scene.add(p.root, onClick || undefined);
 
     const w = {
       p,
@@ -312,7 +312,7 @@
   // Public API
   // ---------------------------------------------------------------------------
   P.init = function (hooks = {}) {
-    const w = createWaiter(() => hooks.onWaiterClick && hooks.onWaiterClick());
+    const w = createWaiter(hooks.onWaiterClick ? () => hooks.onWaiterClick() : null);
     const guests = createGuests();
     const bubble = document.getElementById('waiter-bubble');
     let bubbleTimer = 0;
