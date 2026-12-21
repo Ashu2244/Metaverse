@@ -579,4 +579,34 @@
     t.colorSpace = T.SRGBColorSpace;
     return t;
   };
+
+  /** White soft-edged ellipse (tint with material colour): light pools & contact shadows. */
+  let radialTex;
+  Tex.radial = function () {
+    if (radialTex) return radialTex;
+    const [c, ctx] = makeCanvas(128, 128);
+    const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.6)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    radialTex = new T.CanvasTexture(c);
+    return radialTex;
+  };
+
+  /** White → transparent vertical fade (opaque at the bottom edge) for corner occlusion. */
+  let fadeTex;
+  Tex.fade = function () {
+    if (fadeTex) return fadeTex;
+    const [c, ctx] = makeCanvas(4, 128);
+    const g = ctx.createLinearGradient(0, 128, 0, 0);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.35, 'rgba(255,255,255,0.45)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 4, 128);
+    fadeTex = new T.CanvasTexture(c);
+    return fadeTex;
+  };
 })();

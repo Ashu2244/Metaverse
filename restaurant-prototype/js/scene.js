@@ -163,7 +163,10 @@
     M.velvet = std(0xffffff, 0.95, 0, { map: Tx.velvet() });
     M.leather = std(0xffffff, 0.42, 0, { map: Tx.leather() });
     M.grassWall = std(0xffffff, 1, 0, { map: Tx.grass([70, 125, 40], 23, [5, 1.4]) });
-    M.grassCeil = std(0xffffff, 1, 0, { map: Tx.grass([60, 105, 35], 29, [3, 7]) });
+    // The ceiling faces down, so the hemisphere light barely reaches it; a little
+    // self-illumination from its own texture keeps the grass reading as green.
+    const ceilTex = Tx.grass([70, 118, 42], 29, [3, 7]);
+    M.grassCeil = std(0xffffff, 1, 0, { map: ceilTex, emissive: 0xffffff, emissiveMap: ceilTex, emissiveIntensity: 0.09 });
     M.grassOrange = std(0xffffff, 1, 0, { map: Tx.grass([200, 110, 50], 37, [2, 0.5]) });
     M.grassPanel = std(0xffffff, 1, 0, { map: Tx.grass([80, 135, 45], 43, [2, 0.5]) });
     M.greyBoards = std(0xffffff, 0.85, 0, { map: Tx.greyBoards() });
@@ -208,6 +211,57 @@
     // skirting
     scene.add(box(0.03, 0.1, D, M.darkWood, W / 2 - 0.015, 0.05, 0, { cast: false }));
     scene.add(box(0.03, 0.1, D, M.darkWood, -W / 2 + 0.015, 0.05, 0, { cast: false }));
+
+    buildCornerOcclusion();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fake ambient occlusion: soft darkening where surfaces meet. Plain textured
+  // planes cost almost nothing, unlike a screen-space AO pass, so phones stay fast.
+  // ---------------------------------------------------------------------------
+  const occlusionMats = {};
+  function occlusionMat(kind, opacity) {
+    const key = kind + opacity;
+    if (!occlusionMats[key]) {
+      occlusionMats[key] = new T.MeshBasicMaterial({
+        color: 0x000000, map: kind === 'fade' ? KG.textures.fade() : KG.textures.radial(),
+        transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
+      });
+    }
+    return occlusionMats[key];
+  }
+
+  /** Soft blob on the floor under furniture (local to its parent group). */
+  function contactShadow(w, d, opacity) {
+    const m = new T.Mesh(new T.PlaneGeometry(w, d), occlusionMat('radial', opacity));
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.003;
+    m.renderOrder = 1;
+    return m;
+  }
+
+  function buildCornerOcclusion() {
+    const s = 0.75; // strip width
+    const strip = (len, opacity, pos, rot) => {
+      const m = new T.Mesh(new T.PlaneGeometry(len, s), occlusionMat('fade', opacity));
+      m.position.set(...pos);
+      m.rotation.set(...rot);
+      m.renderOrder = 1;
+      scene.add(m);
+    };
+    const e = 0.006, P = Math.PI, h = P / 2;
+    // [length, wall position/rotation, floor & ceiling edge position, in-plane spin for floor / ceiling]
+    [
+      [D, [W / 2 - e, 0, 0], -h, [W / 2 - s / 2, 0], h, h],
+      [D, [-W / 2 + e, 0, 0], h, [-W / 2 + s / 2, 0], -h, -h],
+      [W, [0, 0, -D / 2 + e], 0, [0, -D / 2 + s / 2], P, 0],
+      [W, [0, 0, D / 2 - e], P, [0, D / 2 - s / 2], 0, P],
+    ].forEach(([len, [wx, , wz], ry, [fx, fz], floorSpin, ceilSpin]) => {
+      strip(len, 0.5, [wx, s / 2, wz], [0, ry, 0]);             // wall, at the floor
+      strip(len, 0.55, [wx, H - s / 2, wz], [0, ry, P]);        // wall, at the ceiling
+      strip(len, 0.4, [fx, 0.002, fz], [-h, 0, floorSpin]);     // floor, along the wall
+      strip(len, 0.55, [fx, H - 0.002, fz], [h, 0, ceilSpin]);  // ceiling, along the wall
+    });
   }
 
   /** Wall-mounted fan with spinning blades (as seen in the photos). */
@@ -313,6 +367,7 @@
     for (let i = 0; i < 3; i++) g.add(cyl(0.03, 0.025, 0.1, M.glassClear, -0.2 + i * 0.07, 1.12, 0.5, 14));
     g.add(cyl(0.035, 0.035, 0.22, std(0xdfe8ee, 0.1, 0, { transparent: true, opacity: 0.6 }), 0.05, 1.18, 0.7, 14));
     g.add(box(0.05, 0.3, 0.42, M.blackMetal, 0.15, 1.25, -0.1));
+    g.add(contactShadow(1.2, 2.5, 0.5));
     g.position.set(cx, 0, cz);
     scene.add(g);
     obstacles.push({ x: cx, z: cz, hx: 0.45, hz: 1.05 });
@@ -384,6 +439,7 @@
     const g = new T.Group();
     g.add(cyl(0.24, 0.18, 0.5, std(0x2b2b2b, 0.6), 0, 0.25, 0));
     g.add(leafCluster(22, 1.1, 0.3));
+    g.add(contactShadow(0.95, 0.95, 0.5));
     g.position.set(x, 0, z);
     g.scale.setScalar(scale);
     scene.add(g);
@@ -394,6 +450,7 @@
   function planterBox(x, z, w, d) {
     const g = new T.Group();
     g.add(box(w, 0.95, d, M.crate, 0, 0.475, 0));
+    g.add(contactShadow(w + 0.45, d + 0.45, 0.45));
     g.add(box(w - 0.06, 0.02, d - 0.06, std(0x2a1c12, 1), 0, 0.95, 0, { cast: false }));
     const n = Math.max(1, Math.round(w / 0.55));
     for (let i = 0; i < n; i++) {
@@ -436,6 +493,11 @@
 
   function buildTables() {
     const menuTex = KG.textures.menuCard();
+    const lampHaloMat = new T.SpriteMaterial({ map: softDot, color: 0xffc46a, transparent: true, opacity: 0.85, depthWrite: false, blending: T.AdditiveBlending });
+    const lightPoolMat = new T.MeshBasicMaterial({
+      map: KG.textures.radial(), color: 0xffbe64, transparent: true, opacity: 0.32,
+      depthWrite: false, blending: T.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2,
+    });
     const ringGeo = new T.RingGeometry(1.12, 1.2, 64);
     const rows = [-5.6, -3.0, -0.4, 2.2, 4.8];
     const layout = [
@@ -523,16 +585,28 @@
       const shade = cyl(0.06, 0.06, 0.18, std(0x141414, 0.4, 0.6), 0, lampY, 0, 20);
       shade.castShadow = false;
       g.add(shade);
-      const bulb = new T.Mesh(new T.CircleGeometry(0.05, 20), new T.MeshBasicMaterial({ color: 0xffe2b0, toneMapped: false }));
+      const bulb = new T.Mesh(new T.CircleGeometry(0.05, 20), new T.MeshBasicMaterial({ color: 0xffd98a, toneMapped: false }));
       bulb.rotation.x = Math.PI / 2;
       bulb.position.y = lampY - 0.091;
       g.add(bulb);
+      const halo = new T.Sprite(lampHaloMat);
+      halo.position.y = lampY - 0.12;
+      halo.scale.setScalar(0.42);
+      g.add(halo);
+      // Warm pool of light on the table. Phones only get a real spot on every other
+      // table; the painted pool keeps them all looking lit.
       if (!isMobile || i % 2 === 0) {
-        const spot = new T.SpotLight(0xffc98a, isMobile ? 9 : 7, 5, 0.7, 0.9, 1.6);
+        const spot = new T.SpotLight(0xffb85a, isMobile ? 11 : 9, 4.2, 0.52, 0.85, 1.5);
         spot.position.set(0, lampY - 0.1, 0);
         spot.target.position.set(0, 0, 0);
         g.add(spot, spot.target);
       }
+      const pool = new T.Mesh(new T.PlaneGeometry(TABLE_W * 1.15, TABLE_W * 1.15), lightPoolMat);
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.y = topY + 0.0015;
+      pool.scale.y = TABLE_D / TABLE_W;
+      g.add(pool);
+      g.add(contactShadow(1.75, 2.5, 0.55));
 
       scene.add(g);
       g.traverse((o) => { if (o.isMesh) o.userData.tableId = id; });
@@ -540,7 +614,7 @@
       pickables.push(g);
       obstacles.push({ x, z, hx: TABLE_W / 2 + 0.05, hz: 1.0 });
 
-      tables.push({ id, group: g, top, ring, slot, tent, style, seats: 4, center: new T.Vector3(x, TABLE_H, z), dish: null, dishId: null, occupied: false });
+      tables.push({ id, group: g, top, ring, ringScale: 1, slot, tent, style, seats: 4, center: new T.Vector3(x, TABLE_H, z), dish: null, dishId: null, occupied: false });
     });
   }
 
@@ -638,14 +712,15 @@
     const custom = obj && findPickHandler(obj);
     const t = obj && !custom ? tables.find((tb) => tb.id === obj.userData.tableId) : null;
     const overTent = obj && seated && obj.userData.menuTent === seated.id;
-    renderer.domElement.style.cursor = (t && t !== seated) || overTent || custom ? 'pointer' : '';
+    renderer.domElement.style.cursor =
+      t && t !== seated && t.occupied ? 'not-allowed' : (t && t !== seated) || overTent || custom ? 'pointer' : '';
     setHover(t && t !== seated ? t : null, e.clientX, e.clientY);
   }
 
   function setHover(t, x, y) {
     if (hovered && hovered !== t) hovered.top.material.emissive.setHex(0x000000);
     hovered = t;
-    if (t && !t.occupied) t.top.material.emissive.setHex(0x3a2008);
+    if (t && !t.occupied) t.top.material.emissive.setHex(0x4a2a0a);
     cb.onHoverTable && cb.onHoverTable(t ? { id: t.id, seats: t.seats, occupied: t.occupied, x, y } : null);
   }
 
@@ -848,7 +923,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Extension API used by people.js and game.js
+  // Extension API used by people.js and ui.js
   // ---------------------------------------------------------------------------
   S.add = function (obj, onPick) {
     scene.add(obj);
@@ -1020,11 +1095,12 @@
     stepParticles(dt);
 
     tables.forEach((t, i) => {
-      const isHover = t === hovered;
+      const isHover = t === hovered && !t.occupied;
       t.ring.visible = seatingOn() && t !== seated && !t.occupied;
-      t.ring.material.opacity = isHover ? 0.85 : 0.22 + Math.sin(time * 2.4 + i) * 0.12;
-      const s = isHover ? 1.05 : 1;
-      t.ring.scale.set(0.62 * s, s, 1); // stretched oval around table + benches
+      const want = isHover ? 0.75 : 0.1 + Math.sin(time * 1.8 + i) * 0.05;
+      t.ring.material.opacity += (want - t.ring.material.opacity) * Math.min(1, dt * 10);
+      t.ringScale += ((isHover ? 1.05 : 1) - t.ringScale) * Math.min(1, dt * 10);
+      t.ring.scale.set(0.62 * t.ringScale, t.ringScale, 1); // stretched oval around table + benches
     });
     spinners.forEach((b) => (b.rotation.z += dt * 14));
     updaters.forEach((fn) => fn(dt, time));

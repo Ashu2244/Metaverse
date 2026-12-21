@@ -1,0 +1,406 @@
+/* =============================================================================
+ * ui.js — In-restaurant overlays
+ * -----------------------------------------------------------------------------
+ *   • hover tooltip for tables
+ *   • seated bar ("Open Menu" / "Stand up")
+ *   • glass menu panel — picking a dish puts it on your plate in 3D
+ *   • "Ask Waiter" chat with quick-reply chips
+ *   • cart / order-summary drawer with booking details + WhatsApp hand-off
+ *
+ * KG.ui.init()                 bind everything (once)
+ * KG.ui.seated(id) / stood()   called by main.js from scene callbacks
+ * KG.ui.hoverTable(info)       tooltip for the table under the mouse
+ * KG.ui.closeTop()             close the top-most panel (Escape); false if none
+ * ========================================================================== */
+(function () {
+  const U = (KG.ui = {});
+  const $ = (sel) => document.querySelector(sel);
+  const f = KG.formatINR;
+  const mobile = () => innerWidth <= 720;
+
+  const state = {
+    seated: null,        // table id the guest is sitting at
+    lastTable: null,     // remembered for the order even after standing up
+    onPlate: null,       // dish id shown on the plate
+    pendingDish: null,   // dish to show once the sit-down glide finishes
+    chatStarted: false,
+    busy: false,
+  };
+
+  const tableLabel = (id) => {
+    const t = KG.scene.getTables().find((tb) => tb.id === id);
+    return t ? (t.style === 'velvet' ? 'Red velvet booth' : 'Leather booth') : '';
+  };
+
+  U.init = function () {
+    renderMenu();
+    renderCart();
+    KG.cart.onChange(() => { renderCart(); renderMenuQty(); });
+
+    $('#open-menu').addEventListener('click', () => U.openMenu());
+    $('#stand-up').addEventListener('click', () => KG.scene.standUp());
+    $('#menu-close').addEventListener('click', closeMenu);
+    $('#cart-btn').addEventListener('click', () => (isOpen('#cart-drawer') ? closeCart() : U.openCart()));
+    $('#cart-close').addEventListener('click', closeCart);
+    $('#chat-fab').addEventListener('click', () => (isOpen('#chat-panel') ? closeChat() : U.openChat()));
+    $('#chat-close').addEventListener('click', closeChat);
+    $('#scrim').addEventListener('click', () => { closeCart(); if (mobile()) { closeChat(); closeMenu(); } });
+    $('#chat-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = $('#chat-input');
+      const text = input.value.trim();
+      if (text) { input.value = ''; send(text); }
+    });
+    $('#wa-btn').addEventListener('click', sendWhatsApp);
+    $('#bk-minus').addEventListener('click', () => setGuests(guests() - 1));
+    $('#bk-plus').addEventListener('click', () => setGuests(guests() + 1));
+    $('#bk-date').min = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+
+    KG.waiter.init({
+      addToCart: (id, q) => { KG.cart.add(id, q); bumpCart(); },
+      removeFromCart: (id) => KG.cart.remove(id),
+      previewDish: (id) => U.previewDish(id),
+      openCart: () => U.openCart(),
+      openMenu: () => U.openMenu(),
+      bookTable: () => U.openCart({ booking: true }),
+      seatedTable: () => state.seated,
+    });
+  };
+
+  // ---------------------------------------------------------------------------
+  // Table hover tooltip + seating
+  // ---------------------------------------------------------------------------
+  U.hoverTable = function (info) {
+    const tip = $('#table-tip');
+    if (!info) { tip.hidden = true; return; }
+    tip.hidden = false;
+    tip.classList.toggle('busy', info.occupied);
+    tip.innerHTML = info.occupied
+      ? `<b>Table ${info.id}</b> · Occupied`
+      : `<b>Table ${info.id}</b> · ${tableLabel(info.id)} · <span>Click to sit</span>`;
+    tip.style.left = info.x + 'px';
+    tip.style.top = info.y + 'px';
+  };
+
+  U.seated = function (id) {
+    state.seated = id;
+    state.lastTable = id;
+    state.onPlate = null;
+    document.body.classList.add('is-seated');
+    $('#seat-title').textContent = `Table ${id}`;
+    $('#seat-sub').textContent = tableLabel(id);
+    $('#seat-bar').hidden = false;
+    renderCart();
+    if (state.pendingDish) {
+      const d = state.pendingDish;
+      state.pendingDish = null;
+      U.previewDish(d);
+    }
+  };
+
+  U.stood = function () {
+    state.seated = null;
+    state.onPlate = null;
+    document.body.classList.remove('is-seated');
+    $('#seat-bar').hidden = true;
+    closeMenu();
+    renderMenuQty();
+  };
+
+  U.isSeated = () => state.seated;
+
+  /** Puts a dish on the guest's plate — sitting them at the nearest free table first if needed. */
+  U.previewDish = function (id) {
+    if (!state.seated) {
+      state.pendingDish = id;
+      KG.scene.sitAt(state.lastTable && isFree(state.lastTable) ? state.lastTable : KG.scene.nearestTableId());
+      return;
+    }
+    KG.scene.showDish(id);
+    state.onPlate = id;
+    renderMenuQty();
+  };
+
+  const isFree = (id) => { const t = KG.scene.getTables().find((tb) => tb.id === id); return t && !t.occupied; };
+
+  // ---------------------------------------------------------------------------
+  // Menu panel
+  // ---------------------------------------------------------------------------
+  function renderMenu() {
+    $('#menu-list').innerHTML = KG.menu
+      .map(
+        (d) => `
+      <li class="dish" data-id="${d.id}">
+        <button class="dish-main" type="button" aria-label="Show ${d.name} on your table">
+          <span class="dish-emoji" aria-hidden="true">${d.emoji}</span>
+          <span class="dish-info">
+            <span class="dish-name"><i class="vd ${d.veg ? 'veg' : 'nonveg'}" title="${d.veg ? 'Veg' : 'Non-veg'}"></i>${d.name}</span>
+            <span class="dish-desc">${d.desc}</span>
+            <span class="dish-meta"><b>${f(d.price)}</b>${d.unit ? ` · ${d.unit}` : ''} · ${d.category}</span>
+          </span>
+          <span class="dish-3d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 0v10m0 0 9-5m-9 5-9-5m9 5v10"/></svg><em>View in 3D</em></span>
+        </button>
+        <div class="dish-qty"></div>
+      </li>`
+      )
+      .join('');
+    $('#menu-list').addEventListener('click', (e) => {
+      const li = e.target.closest('.dish');
+      if (!li) return;
+      const id = li.dataset.id;
+      const act = e.target.closest('[data-act]');
+      if (act) {
+        const a = act.dataset.act;
+        if (a === 'add') { KG.cart.add(id, 1); bumpCart(); toast(`Added ${KG.menuById[id].short} to your order`); }
+        if (a === 'plus') KG.cart.add(id, 1);
+        if (a === 'minus') KG.cart.setQty(id, KG.cart.qty(id) - 1);
+        return;
+      }
+      if (e.target.closest('.dish-main')) {
+        U.previewDish(id);
+        if (mobile()) collapseMenu(true);
+      }
+    });
+    $('#menu-handle').addEventListener('click', () => collapseMenu(!$('#menu-panel').classList.contains('collapsed')));
+    renderMenuQty();
+  }
+
+  function renderMenuQty() {
+    document.querySelectorAll('#menu-list .dish').forEach((li) => {
+      const id = li.dataset.id;
+      const q = KG.cart.qty(id);
+      li.classList.toggle('on', state.onPlate === id);
+      li.querySelector('.dish-3d em').textContent = state.onPlate === id ? 'On your table' : 'View in 3D';
+      li.querySelector('.dish-qty').innerHTML = q
+        ? `<button type="button" data-act="minus" aria-label="One less">−</button><span>${q}</span><button type="button" data-act="plus" aria-label="One more">+</button>`
+        : `<button type="button" class="add" data-act="add">Add</button>`;
+    });
+  }
+
+  U.openMenu = function () {
+    if (mobile()) { closeChat(); closeCart(); }
+    $('#menu-panel').hidden = false;
+    collapseMenu(false);
+    $('#menu-table').textContent = state.seated ? `Table ${state.seated} · tap a dish to see it on your plate` : 'Tap a dish to see it on a table';
+    syncSheets();
+  };
+
+  function collapseMenu(on) {
+    $('#menu-panel').classList.toggle('collapsed', on);
+  }
+
+  function closeMenu() {
+    $('#menu-panel').hidden = true;
+    syncSheets();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cart drawer + WhatsApp
+  // ---------------------------------------------------------------------------
+  function renderCart() {
+    const items = KG.cart.items();
+    const count = KG.cart.count();
+    const badge = $('#cart-count');
+    badge.textContent = count;
+    badge.hidden = !count;
+
+    $('#cart-lines').innerHTML = items.length
+      ? items
+          .map(
+            (l) => `
+        <li data-id="${l.id}">
+          <span class="cl-emoji" aria-hidden="true">${l.emoji}</span>
+          <span class="cl-info"><b>${l.name}</b><small>${f(l.price)}${l.unit ? ` · ${l.unit}` : ''}</small></span>
+          <span class="stepper">
+            <button type="button" data-act="minus" aria-label="One less ${l.name}">−</button>
+            <span>${l.qty}</span>
+            <button type="button" data-act="plus" aria-label="One more ${l.name}">+</button>
+          </span>
+          <span class="cl-total">${f(l.lineTotal)}</span>
+        </li>`
+          )
+          .join('')
+      : `<li class="empty">Your order is empty.<br /><button type="button" id="cart-to-menu">Browse the menu</button></li>`;
+    $('#cart-total').textContent = f(KG.cart.total());
+    $('#cart-items-count').textContent = count ? `${count} item${count > 1 ? 's' : ''}` : 'No dishes yet';
+
+    const t = state.seated || state.lastTable;
+    $('#bk-table').innerHTML = t
+      ? `<b>Table ${t}</b> · ${tableLabel(t)}`
+      : 'No table picked yet — tap a glowing table in 3D';
+    $('#bk-table').classList.toggle('none', !t);
+  }
+
+  document.addEventListener('click', (e) => {
+    const li = e.target.closest('#cart-lines li[data-id]');
+    if (li) {
+      const id = li.dataset.id;
+      const a = e.target.closest('[data-act]');
+      if (a) KG.cart.setQty(id, KG.cart.qty(id) + (a.dataset.act === 'plus' ? 1 : -1));
+    }
+    if (e.target.id === 'cart-to-menu') { closeCart(); U.openMenu(); }
+  });
+
+  const guests = () => parseInt($('#bk-guests').textContent, 10) || 2;
+  const setGuests = (n) => ($('#bk-guests').textContent = Math.max(1, Math.min(20, n)));
+
+  U.openCart = function ({ booking = false } = {}) {
+    if (mobile()) { closeChat(); closeMenu(); }
+    else closeChat();
+    renderCart();
+    $('#cart-drawer').hidden = false;
+    $('#scrim').hidden = false;
+    $('#wa-error').hidden = true;
+    requestAnimationFrame(() => $('#cart-drawer').classList.add('open'));
+    if (booking) {
+      $('#booking').open = true;
+      setTimeout(() => $('#bk-date').focus({ preventScroll: true }), 350);
+      $('#booking').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  function closeCart() {
+    const d = $('#cart-drawer');
+    if (d.hidden) return;
+    d.classList.remove('open');
+    $('#scrim').hidden = true;
+    setTimeout(() => { if (!d.classList.contains('open')) d.hidden = true; }, 300);
+  }
+
+  function sendWhatsApp() {
+    const booking = {
+      name: $('#bk-name').value.trim(),
+      date: $('#bk-date').value,
+      time: $('#bk-time').value,
+      guests: guests(),
+      note: $('#bk-note').value.trim(),
+    };
+    const hasBooking = booking.date || booking.time;
+    if (!KG.cart.count() && !hasBooking) {
+      const err = $('#wa-error');
+      err.hidden = false;
+      err.textContent = 'Add a dish, or pick a date & time to book a table.';
+      return;
+    }
+    const t = state.seated || state.lastTable;
+    const url = KG.cart.whatsappUrl({ table: t ? { id: t, label: tableLabel(t) } : null, booking });
+    window.open(url, '_blank', 'noopener');
+    KG.people && KG.people.waiter && KG.people.waiter.say('Thank you! 🙏 The restaurant will confirm on WhatsApp.', 4);
+  }
+
+  function bumpCart() {
+    const b = $('#cart-btn');
+    b.classList.remove('bump');
+    void b.offsetWidth;
+    b.classList.add('bump');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Waiter chat
+  // ---------------------------------------------------------------------------
+  U.openChat = function () {
+    if (mobile()) { closeMenu(); closeCart(); }
+    else closeCart();
+    const p = $('#chat-panel');
+    p.hidden = false;
+    $('#chat-fab').classList.add('active');
+    requestAnimationFrame(() => { p.classList.add('open'); syncSheets(); });
+    if (!state.chatStarted) {
+      state.chatStarted = true;
+      const g = KG.waiter.greeting();
+      addMsg('waiter', g.text);
+      setChips(g.chips);
+    }
+    if (!mobile()) setTimeout(() => $('#chat-input').focus({ preventScroll: true }), 250);
+    KG.people && KG.people.waiter && KG.people.waiter.wave();
+  };
+
+  function closeChat() {
+    const p = $('#chat-panel');
+    if (p.hidden) return;
+    p.classList.remove('open');
+    $('#chat-fab').classList.remove('active');
+    syncSheets();
+    setTimeout(() => { if (!p.classList.contains('open')) p.hidden = true; }, 250);
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  function addMsg(who, text) {
+    const li = document.createElement('li');
+    li.className = 'msg ' + who;
+    li.innerHTML = esc(text).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+    $('#chat-log').appendChild(li);
+    $('#chat-log').scrollTop = $('#chat-log').scrollHeight;
+    return li;
+  }
+
+  function setChips(chips) {
+    const box = $('#chat-chips');
+    box.innerHTML = '';
+    (chips && chips.length ? chips : KG.waiter.quickChips).forEach((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = c;
+      b.addEventListener('click', () => send(c));
+      box.appendChild(b);
+    });
+  }
+
+  async function send(text) {
+    if (state.busy) return;
+    state.busy = true;
+    addMsg('guest', text);
+    $('#chat-chips').innerHTML = '';
+    const typing = addMsg('waiter typing', '');
+    typing.innerHTML = '<i></i><i></i><i></i>';
+    try {
+      const r = await KG.waiter.ask(text);
+      typing.remove();
+      addMsg('waiter', r.text);
+      setChips(r.chips);
+      KG.people && KG.people.waiter && KG.people.waiter.say(r.text, 4);
+    } catch (e) {
+      typing.remove();
+      addMsg('waiter', 'Sorry, something went wrong. Please try again.');
+      setChips();
+    }
+    state.busy = false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Misc
+  // ---------------------------------------------------------------------------
+  let toastTimer;
+  function toast(text) {
+    const t = $('#toast');
+    t.innerHTML = `${esc(text)} <button type="button">View</button>`;
+    t.querySelector('button').onclick = () => U.openCart();
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  const isOpen = (sel) => !$(sel).hidden;
+
+  /** Phones: the waiter button hides while the menu or chat sheet covers the bottom. */
+  function syncSheets() {
+    document.body.classList.toggle('sheet-open', !$('#menu-panel').hidden || $('#chat-panel').classList.contains('open'));
+  }
+
+  U.closeTop = function () {
+    if (isOpen('#cart-drawer')) return closeCart(), true;
+    if (isOpen('#chat-panel')) return closeChat(), true;
+    if (isOpen('#menu-panel')) return closeMenu(), true;
+    return false;
+  };
+
+  U.closeAll = function () {
+    closeCart();
+    closeChat();
+    closeMenu();
+    $('#table-tip').hidden = true;
+  };
+})();

@@ -3,7 +3,8 @@
  * -----------------------------------------------------------------------------
  * The homepage shows only the restaurant name and a "See in 3D" button. The 3D
  * restaurant is built on first open (behind a curtain), paused while the
- * homepage is showing, and resumed instantly on the next open.
+ * homepage is showing, and resumed instantly on the next open. Menu, chat and
+ * cart overlays live in ui.js.
  * ========================================================================== */
 (function () {
   const $ = (sel) => document.querySelector(sel);
@@ -12,12 +13,13 @@
   let hintTimer;
 
   const HINTS = {
-    orbit: touch ? 'Drag to look around · pinch to zoom' : 'Drag to look around · scroll to zoom',
+    orbit: touch ? 'Drag to look around · tap a table to sit' : 'Drag to look around · click a glowing table to sit',
     walk: touch ? 'Use the joystick to walk · drag to look' : '<b>W A S D</b> to walk · drag to look · <b>Shift</b> to hurry',
   };
 
   function start() {
     KG.main.ready = true;
+    KG.ui.init();
     bindHome();
     bindView();
     bindJoystick();
@@ -56,8 +58,8 @@
       // let the curtain paint before the (synchronous) scene build
       requestAnimationFrame(() =>
         setTimeout(() => {
-          KG.scene.init($('#stage'), { seating: false });
-          KG.people.init();
+          KG.scene.init($('#stage'), sceneCallbacks());
+          KG.people.init({ onWaiterClick: () => KG.ui.openChat() });
           built = true;
           $('#bar-fill').style.width = '100%';
           $('#curtain-status').textContent = 'Welcome in!';
@@ -75,18 +77,47 @@
   }
 
   function enterScene(first) {
+    setSound(true);
+    if (KG.scene.getSeated()) return; // came back while still sitting at a table
     setMode('orbit', true);
     KG.scene.intro();
-    setSound(true);
     showHint(HINTS.orbit);
     setTimeout(() => {
       KG.people.waiter.wave();
-      KG.people.waiter.say(first ? 'Namaste! 🙏 Welcome to Kitchen Garden' : 'Welcome back! 🙏', 4);
+      KG.people.waiter.say(first ? 'Namaste! 🙏 Pick any glowing table to sit down' : 'Welcome back! 🙏', 4.5);
     }, first ? 2600 : 1600);
+  }
+
+  /** Scene → UI glue for table hover, sitting down and standing up. */
+  function sceneCallbacks() {
+    return {
+      onHoverTable: (info) => KG.ui.hoverTable(info),
+      onOccupied: (id) => showHint(`Table ${id} is taken — pick a glowing table`),
+      onMenuTent: () => KG.ui.openMenu(),
+      onSeatStart: () => {
+        KG.ui.hoverTable(null);
+        $('#joystick').hidden = true;
+        $('#hint').classList.remove('show');
+      },
+      onSeated: (id) => {
+        KG.ui.seated(id);
+        showHint(touch ? 'Drag to look around your table' : 'Drag to look around your table · scroll to zoom');
+        KG.people.waiter.goToTable(id, () => {
+          KG.people.waiter.wave();
+          KG.people.waiter.say(`Welcome to table ${id}! Tap “Open Menu” when you're ready 🙂`, 4.5);
+        });
+      },
+      onStood: () => {
+        KG.ui.stood();
+        KG.people.waiter.goHome();
+        setMode(KG.scene.getMode(), true);
+      },
+    };
   }
 
   function close() {
     setSound(false);
+    KG.ui.closeAll();
     $('#joystick').hidden = true;
     $('#waiter-bubble').hidden = true;
     document.body.classList.remove('in-3d');
@@ -104,11 +135,15 @@
     document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
     $('#sound-btn').addEventListener('click', () => setSound(!KG.audio.isPlaying()));
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !$('#view').hidden) close();
+      if (e.key !== 'Escape' || $('#view').hidden) return;
+      if (KG.ui.closeTop()) return;
+      if (KG.scene.getSeated()) KG.scene.standUp();
+      else close();
     });
   }
 
   function setMode(m, silent) {
+    if (!silent && KG.scene.getSeated()) return showHint('Stand up first to look around or walk');
     const actual = silent ? m : KG.scene.setMode(m);
     document.querySelectorAll('[data-mode]').forEach((b) => {
       const on = b.dataset.mode === actual;

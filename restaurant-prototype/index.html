@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="preload" as="image" href="assets/photos/front.png" />
-  <link rel="stylesheet" href="css/styles.css?v=2.0.0" />
+  <link rel="stylesheet" href="css/styles.css?v=3.0.0" />
 </head>
 <body>
   <!-- ======================= Homepage ======================= -->
@@ -58,7 +58,7 @@
     <div id="stage" aria-label="3D view of the Kitchen Garden restaurant"></div>
 
     <button id="home-btn" class="glass chip back" type="button" aria-label="Back to home">
-      <span aria-hidden="true">←</span> Kitchen Garden
+      <span class="arrow" aria-hidden="true">←</span><span class="back-name">Kitchen Garden</span>
     </button>
 
     <div class="glass controls">
@@ -70,11 +70,109 @@
         <svg class="snd-on" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" /></svg>
         <svg class="snd-off" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.6 3 2.7-2.7-1.3-1.3-2.7 2.7-2.7-2.7-1.3 1.3 2.7 2.7-2.7 2.7 1.3 1.3 2.7-2.7 2.7 2.7 1.3-1.3-2.7-2.7z" /></svg>
       </button>
+      <button id="cart-btn" class="round cart-btn" type="button" aria-label="Your order" title="Your order">
+        <svg viewBox="0 0 24 24"><path d="M3 4h2.2l2.4 11h10.2L20 7.5H6.4M10 20a1 1 0 1 0 0-.01M17 20a1 1 0 1 0 0-.01" /></svg>
+        <span id="cart-count" class="badge" hidden>0</span>
+      </button>
     </div>
 
     <div id="hint" class="glass hint"></div>
     <div id="joystick" hidden><div id="joy-knob"></div></div>
     <div id="waiter-bubble" class="waiter-bubble" hidden></div>
+    <div id="table-tip" class="table-tip" hidden></div>
+    <div id="toast" class="glass toast" role="status" aria-live="polite"></div>
+
+    <!-- Seated at a table -->
+    <div id="seat-bar" class="glass seat-bar" hidden>
+      <span class="seat-label"><b id="seat-title">Table</b><small id="seat-sub"></small></span>
+      <button id="open-menu" class="pill gold" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4zm4 5h6m-6 4h6" /></svg>
+        Open Menu
+      </button>
+      <button id="stand-up" class="pill ghost" type="button" title="Back to the walkthrough">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6 4 12l6 6M4 12h16" /></svg>
+        Stand Up
+      </button>
+    </div>
+
+    <!-- Menu panel -->
+    <section id="menu-panel" class="glass panel menu-panel" aria-label="Menu" hidden>
+      <button id="menu-handle" class="sheet-handle" type="button" aria-label="Expand or collapse menu"></button>
+      <header class="panel-head">
+        <div>
+          <h2>Menu</h2>
+          <p id="menu-table">Tap a dish to see it on your plate</p>
+        </div>
+        <button id="menu-close" class="x" type="button" aria-label="Close menu">✕</button>
+      </header>
+      <ul id="menu-list" class="menu-list"></ul>
+      <p class="panel-foot">Prices from the Kitchen Garden menu · 🟢 veg 🔴 non-veg</p>
+    </section>
+
+    <!-- Waiter chat -->
+    <button id="chat-fab" class="chat-fab" type="button" aria-label="Ask the waiter">
+      <span class="fab-avatar" aria-hidden="true">🤵🏽</span>
+      <span class="fab-label">Ask Waiter</span>
+    </button>
+    <section id="chat-panel" class="glass panel chat-panel" aria-label="Chat with the waiter" hidden>
+      <header class="panel-head">
+        <span class="chat-avatar" aria-hidden="true">🤵🏽</span>
+        <div>
+          <h2>Arjun</h2>
+          <p><span class="live-dot"></span>Your waiter · replies instantly</p>
+        </div>
+        <button id="chat-close" class="x" type="button" aria-label="Close chat">✕</button>
+      </header>
+      <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
+      <div id="chat-chips" class="chips"></div>
+      <form id="chat-form" class="chat-form" autocomplete="off">
+        <input id="chat-input" type="text" placeholder="Ask about dishes, prices, booking…" aria-label="Message the waiter" />
+        <button type="submit" aria-label="Send">
+          <svg viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7-7-1z" /></svg>
+        </button>
+      </form>
+    </section>
+
+    <!-- Cart / order summary -->
+    <div id="scrim" class="scrim" hidden></div>
+    <aside id="cart-drawer" class="glass panel cart-drawer" aria-label="Your order" hidden>
+      <header class="panel-head">
+        <div>
+          <h2>Your order</h2>
+          <p id="cart-items-count">No dishes yet</p>
+        </div>
+        <button id="cart-close" class="x" type="button" aria-label="Close order">✕</button>
+      </header>
+      <div class="cart-body">
+        <ul id="cart-lines" class="cart-lines"></ul>
+        <details id="booking" class="booking">
+          <summary>Book a table <small>optional</small></summary>
+          <p id="bk-table" class="bk-table"></p>
+          <div class="bk-grid">
+            <label>Date<input id="bk-date" type="date" /></label>
+            <label>Time<input id="bk-time" type="time" step="900" /></label>
+            <label>Guests
+              <span class="stepper big">
+                <button id="bk-minus" type="button" aria-label="Fewer guests">−</button>
+                <span id="bk-guests">2</span>
+                <button id="bk-plus" type="button" aria-label="More guests">+</button>
+              </span>
+            </label>
+            <label>Name<input id="bk-name" type="text" placeholder="Your name" maxlength="40" /></label>
+            <label class="wide">Note<input id="bk-note" type="text" placeholder="Birthday, less spicy, window seat…" maxlength="120" /></label>
+          </div>
+        </details>
+      </div>
+      <footer class="cart-foot">
+        <div class="total-row"><span>Total</span><b id="cart-total">₹0</b></div>
+        <p id="wa-error" class="wa-error" hidden></p>
+        <button id="wa-btn" class="wa-btn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-3.9-4.7-4.1-.1-.2-1.1-1.5-1.1-2.8s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.3 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l2 .9c.3.1.5.2.5.3.1.1.1.6-.1 1.3z" /></svg>
+          Order / Book via WhatsApp
+        </button>
+        <p class="wa-note">Opens WhatsApp with your table, dishes and total filled in. Nothing is charged here.</p>
+      </footer>
+    </aside>
   </div>
 
   <!-- Curtain shown while the 3D restaurant is being built -->
@@ -123,8 +221,8 @@
 
     window.THREE = Object.assign({}, THREE_NS, { OrbitControls, RoomEnvironment });
 
-    const APP_VERSION = '2.0.0'; // bump after editing JS so browsers fetch fresh files
-    const files = ['js/data.js', 'js/textures.js', 'js/food.js', 'js/scene.js', 'js/people.js', 'js/audio.js', 'js/main.js'];
+    const APP_VERSION = '3.0.0'; // bump after editing JS so browsers fetch fresh files
+    const files = ['js/data.js', 'js/textures.js', 'js/food.js', 'js/scene.js', 'js/people.js', 'js/audio.js', 'js/cart.js', 'js/waiter.js', 'js/ui.js', 'js/main.js'];
     for (let i = 0; i < files.length; i++) {
       await new Promise((resolve, reject) => {
         const s = document.createElement('script');

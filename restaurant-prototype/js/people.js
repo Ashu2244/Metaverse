@@ -261,11 +261,11 @@
   // Other guests (NPCs) — make the place feel alive
   // ---------------------------------------------------------------------------
   const GUESTS = [
-    { table: 2, side: 'back', look: { shirt: 0x8a2f3b, pants: 0x2a3550, hair: 0x2b1a10, skin: 0xd2a07c, longHair: true }, dish: 'margherita' },
+    { table: 2, side: 'back', look: { shirt: 0x8a2f3b, pants: 0x2a3550, hair: 0x2b1a10, skin: 0xd2a07c, longHair: true }, dish: 'kg-biryani' },
     { table: 2, side: 'front', look: { shirt: 0x3b6e8f, pants: 0x222222, hair: 0x0e0a08, skin: 0xb07b56 }, dish: 'cold-coffee' },
     { table: 4, side: 'back', look: { shirt: 0xe0b860, pants: 0x3a3a3a, hair: 0x15100c, skin: 0xa86d48, mustache: true }, dish: 'paneer-tikka' },
-    { table: 7, side: 'back', look: { shirt: 0x2f6b4a, pants: 0x1c1c1c, hair: 0x4a2a14, skin: 0xe0b08e, longHair: true }, dish: 'lava-cake' },
-    { table: 7, side: 'front', look: { shirt: 0xf2efe8, pants: 0x30425a, hair: 0x0c0907, skin: 0xc28a62 }, dish: 'alfredo' },
+    { table: 7, side: 'back', look: { shirt: 0x2f6b4a, pants: 0x1c1c1c, hair: 0x4a2a14, skin: 0xe0b08e, longHair: true }, dish: 'kala-jamun' },
+    { table: 7, side: 'front', look: { shirt: 0xf2efe8, pants: 0x30425a, hair: 0x0c0907, skin: 0xc28a62 }, dish: 'hakka-noodles' },
     { table: 9, side: 'front', look: { shirt: 0x5b4a8a, pants: 0x2b2b2b, hair: 0x120c08, skin: 0xc8946c }, dish: 'cold-coffee' },
   ];
 

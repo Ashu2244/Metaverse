@@ -3,8 +3,7 @@
  * -----------------------------------------------------------------------------
  * Everything a restaurant owner would want to customise lives here:
  *   • name / branding
- *   • WhatsApp number that receives orders
- *   • GST rate
+ *   • WhatsApp number that receives orders and bookings
  *   • optional LLM endpoint for the AI waiter
  *   • the menu itself
  * ========================================================================== */
@@ -13,13 +12,16 @@ window.KG = window.KG || {};
 KG.config = {
   restaurantName: 'Kitchen Garden',
   tagline: 'Cafe & Kitchen · Mohali',
+  address: 'Near Honda Agency, Ambala–Chandigarh Highway',
+  phone: '96465 29019',
+  instagram: 'thekitchen_garden',
 
   // WhatsApp number in international format, digits only (country code + number).
   // Orders are sent here via a pre-filled https://wa.me/<number>?text=... link.
-  whatsappNumber: '919876543210',
+  // 96465 29019 is the phone number printed on the restaurant's menu card.
+  whatsappNumber: '919646529019',
 
   currency: '₹',
-  gstRate: 0.05, // 5% GST (standard for non-AC / non-ITC restaurants in India)
 
   // ---------------------------------------------------------------------------
   // AI waiter — optional LLM hook.
@@ -29,7 +31,6 @@ KG.config = {
   // ---------------------------------------------------------------------------
   llm: {
     endpoint: '',            // e.g. 'https://your-proxy.example.com/v1/chat/completions'
-    apiKey: '',              // only for local experiments
     model: 'gpt-4o-mini',
   },
 
@@ -39,98 +40,89 @@ KG.config = {
 };
 
 /**
- * Menu items. `id` is used everywhere (cart, 3D model factory, waiter).
- * `model` maps to a builder in food.js.
+ * Menu items, with names and prices from the Kitchen Garden menu card.
+ * `id` is used everywhere (cart, 3D model in food.js, waiter).
+ * Descriptions and spice levels are written for the demo — check with the kitchen.
  */
 KG.menu = [
-  {
-    id: 'margherita',
-    name: 'Margherita Pizza',
-    short: 'Pizza',
-    category: 'Mains',
-    price: 349,
-    veg: true,
-    spice: 0,
-    emoji: '🍕',
-    kcal: 780,
-    prepMins: 15,
-    tags: ['Bestseller', 'Wood-fired'],
-    desc: 'Hand-stretched sourdough base, slow-cooked tomato sauce, fresh mozzarella and basil.',
-    ingredients: ['Sourdough base', 'San Marzano tomato sauce', 'Fresh mozzarella', 'Basil', 'Extra-virgin olive oil', 'Sea salt'],
-    allergens: ['gluten', 'dairy'],
-    pairing: 'cold-coffee',
-    hot: true,
-  },
-  {
-    id: 'alfredo',
-    name: 'Pasta Alfredo',
-    short: 'Pasta',
-    category: 'Mains',
-    price: 329,
-    veg: true,
-    spice: 0,
-    emoji: '🍝',
-    kcal: 690,
-    prepMins: 12,
-    tags: ['Creamy', 'Comfort food'],
-    desc: 'Fettuccine tossed in a silky butter-parmesan cream sauce with roasted garlic and cracked pepper.',
-    ingredients: ['Fettuccine', 'Butter', 'Fresh cream', 'Parmesan', 'Roasted garlic', 'Black pepper', 'Parsley'],
-    allergens: ['gluten', 'dairy'],
-    pairing: 'lava-cake',
-    hot: true,
-  },
   {
     id: 'paneer-tikka',
     name: 'Paneer Tikka',
     short: 'Paneer Tikka',
-    category: 'Starters',
-    price: 289,
+    category: 'Tandoor',
+    price: 259,
     veg: true,
     spice: 2,
     emoji: '🍢',
-    kcal: 420,
-    prepMins: 18,
-    tags: ['Chef special', 'Tandoor'],
-    desc: 'Cottage cheese marinated in hung curd and Kashmiri chilli, charred in the tandoor with peppers and onion.',
-    ingredients: ['Paneer', 'Hung curd', 'Kashmiri chilli', 'Garam masala', 'Bell peppers', 'Onion', 'Mustard oil', 'Lemon', 'Mint chutney'],
-    allergens: ['dairy'],
-    pairing: 'cold-coffee',
+    tags: ['Bestseller', 'Tandoor'],
+    desc: 'Cottage cheese, peppers and onion marinated in spiced curd and charred in the tandoor. Served with mint chutney.',
+    hot: true,
+  },
+  {
+    id: 'kg-pakoda',
+    name: 'Kitchen Garden Special Pakoda',
+    short: 'Special Pakoda',
+    category: 'Starters',
+    price: 170,
+    unit: '12 pc',
+    veg: true,
+    spice: 1,
+    emoji: '🧆',
+    tags: ['House special'],
+    desc: 'Our signature crispy mixed pakodas, fried golden and served hot with green chutney.',
+    hot: true,
+  },
+  {
+    id: 'hakka-noodles',
+    name: 'Hakka Noodles',
+    short: 'Hakka Noodles',
+    category: 'Chinese',
+    price: 140,
+    veg: true,
+    spice: 1,
+    emoji: '🍜',
+    tags: ['Indo-Chinese'],
+    desc: 'Wok-tossed noodles with cabbage, carrot, capsicum and spring onion in a light soy-garlic seasoning.',
+    hot: true,
+  },
+  {
+    id: 'kg-biryani',
+    name: 'Kitchen Garden Special Biryani',
+    short: 'Special Biryani',
+    category: 'Main Course',
+    price: 300,
+    veg: false,
+    spice: 2,
+    emoji: '🍛',
+    tags: ['House special', 'Chicken'],
+    desc: 'Fragrant long-grain basmati layered with spiced chicken, saffron and fried onions. Comes with raita.',
     hot: true,
   },
   {
     id: 'cold-coffee',
-    name: 'Cold Coffee',
+    name: 'Cold Coffee with Ice Cream',
     short: 'Cold Coffee',
     category: 'Beverages',
-    price: 179,
+    price: 90,
     veg: true,
     spice: 0,
     emoji: '🧋',
-    kcal: 310,
-    prepMins: 5,
-    tags: ['Signature', 'Chilled'],
-    desc: 'Double-shot espresso blended with chilled milk and vanilla ice cream, topped with whipped cream.',
-    ingredients: ['Double-shot espresso', 'Chilled milk', 'Vanilla ice cream', 'Whipped cream', 'Chocolate drizzle'],
-    allergens: ['dairy'],
-    pairing: 'lava-cake',
+    tags: ['Chilled'],
+    desc: 'Creamy blended cold coffee topped with a scoop of vanilla ice cream.',
     hot: false,
   },
   {
-    id: 'lava-cake',
-    name: 'Chocolate Lava Cake',
-    short: 'Lava Cake',
-    category: 'Desserts',
-    price: 219,
+    id: 'kala-jamun',
+    name: 'Kala Jamun',
+    short: 'Kala Jamun',
+    category: 'Sweets',
+    price: 60,
+    unit: '2 pc',
     veg: true,
     spice: 0,
-    emoji: '🍫',
-    kcal: 460,
-    prepMins: 10,
-    tags: ['Eggless', 'Must try'],
-    desc: 'Warm eggless dark-chocolate cake with a molten centre, served with vanilla ice cream and a fresh strawberry.',
-    ingredients: ['54% dark chocolate', 'Butter', 'Flour', 'Cocoa', 'Brown sugar', 'Vanilla ice cream', 'Strawberry'],
-    allergens: ['gluten', 'dairy'],
-    pairing: 'cold-coffee',
+    emoji: '🍮',
+    tags: ['Dessert'],
+    desc: 'Dark, caramelised milk-solid dumplings soaked in warm cardamom sugar syrup.',
     hot: true,
   },
 ];

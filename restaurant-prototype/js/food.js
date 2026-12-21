@@ -51,66 +51,32 @@
 
   const rand = (a, b) => a + Math.random() * (b - a);
 
-  // ---- 🍕 Margherita Pizza ---------------------------------------------------
-  function pizza() {
+  /** Shallow serving bowl (lathe profile), origin at its base. */
+  function bowl(color = 0xf7f3ec, scale = 1) {
+    const pts = [[0, 0], [0.07, 0], [0.09, 0.008], [0.115, 0.03], [0.128, 0.044], [0.132, 0.046]].map(
+      ([x, y]) => new T.Vector2(x * scale, y * scale)
+    );
+    const m = new T.MeshPhysicalMaterial({ color, roughness: 0.18, clearcoat: 0.6, side: T.DoubleSide });
+    return mesh(new T.LatheGeometry(pts, 48), m);
+  }
+
+  /** Small steel/ceramic katori with a coloured filling. */
+  function katori(x, z, fill, r = 0.026) {
     const g = new T.Group();
-    g.add(mesh(new T.CylinderGeometry(0.125, 0.122, 0.012, 48), mat(0xe2b277, 0.85), { y: 0.006 }));
-    // puffy, charred crust
-    const crust = wobble(new T.TorusGeometry(0.118, 0.014, 14, 64), 0.004);
-    g.add(mesh(crust, mat(0xc98b45, 0.8), { y: 0.013, rx: Math.PI / 2 }));
-    g.add(
-      sprinkle(new T.SphereGeometry(1, 6, 6), mat(0x3a2210, 0.9), 26, (d, i) => {
-        const a = (i / 26) * Math.PI * 2 + rand(-0.1, 0.1);
-        d.position.set(Math.cos(a) * 0.118, 0.024, Math.sin(a) * 0.118);
-        d.scale.set(0.006, 0.002, 0.004);
-        d.rotation.y = -a;
-      })
-    );
-    // tomato sauce
-    g.add(mesh(new T.CylinderGeometry(0.106, 0.106, 0.004, 48), mat(0xb3301c, 0.45), { y: 0.0135 }));
-    // melted mozzarella blobs
-    const cheese = mat(0xfff0c8, 0.35, { emissive: 0x332200, emissiveIntensity: 0.15 });
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2 + rand(0, 0.5);
-      const r = i === 0 ? 0 : rand(0.045, 0.08);
-      const b = wobble(new T.SphereGeometry(rand(0.022, 0.03), 16, 10), 0.003);
-      g.add(mesh(b, cheese, { x: Math.cos(a) * r, y: 0.016, z: Math.sin(a) * r, s: [1, 0.16, 1] }));
-    }
-    // basil leaves
-    const basil = mat(0x2d7a2f, 0.5);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + 0.3;
-      g.add(
-        mesh(new T.SphereGeometry(0.016, 12, 8), basil, {
-          x: Math.cos(a) * 0.055, y: 0.0215, z: Math.sin(a) * 0.055, ry: rand(0, 3), s: [1.2, 0.12, 0.6],
-        })
-      );
-    }
-    // olive-oil drizzle sheen dots
-    g.add(
-      sprinkle(new T.SphereGeometry(1, 6, 4), mat(0xd8b23a, 0.1), 30, (d) => {
-        const a = rand(0, Math.PI * 2), r = rand(0, 0.095);
-        d.position.set(Math.cos(a) * r, 0.0165, Math.sin(a) * r);
-        d.scale.set(0.003, 0.0008, 0.003);
-      })
-    );
+    g.add(mesh(new T.CylinderGeometry(r, r * 0.78, r * 0.7, 24, 1, true), mat(0xd8d2c8, 0.25, { metalness: 0.6, side: T.DoubleSide }), { y: r * 0.35 }));
+    g.add(mesh(new T.CylinderGeometry(r * 0.92, r * 0.92, 0.002, 24), mat(fill, 0.3), { y: r * 0.55 }));
+    g.position.set(x, 0, z);
     return g;
   }
 
-  // ---- 🍝 Pasta Alfredo -------------------------------------------------------
-  function pasta() {
+  // ---- 🍜 Hakka Noodles -------------------------------------------------------
+  function noodles() {
     const g = new T.Group();
-    // shallow pasta bowl (lathe profile)
-    const pts = [[0, 0], [0.07, 0], [0.09, 0.008], [0.115, 0.03], [0.128, 0.044], [0.132, 0.046]].map(
-      ([x, y]) => new T.Vector2(x, y)
-    );
-    const bowlMat = new T.MeshPhysicalMaterial({ color: 0xf7f3ec, roughness: 0.18, clearcoat: 0.6, side: T.DoubleSide });
-    g.add(mesh(new T.LatheGeometry(pts, 48), bowlMat));
-    // sauce pool
-    g.add(mesh(new T.CylinderGeometry(0.1, 0.075, 0.018, 40), mat(0xf1e0b0, 0.3), { y: 0.012 }));
-    // fettuccine ribbons as swirling tubes forming a nest
-    const noodle = mat(0xf1d38a, 0.42);
-    for (let n = 0; n < 22; n++) {
+    g.add(bowl());
+    g.add(mesh(new T.CylinderGeometry(0.1, 0.075, 0.014, 40), mat(0x8a5a2a, 0.35), { y: 0.01 }));
+    // soy-tinted noodles as swirling tubes forming a nest
+    const noodle = mat(0xd9a75e, 0.42);
+    for (let n = 0; n < 26; n++) {
       const pts3 = [];
       const turns = rand(1.2, 2.2);
       const r0 = rand(0.015, 0.075);
@@ -122,34 +88,124 @@
         const h = 0.022 + (1 - r / 0.09) * 0.04 + Math.sin(t * 9 + n) * 0.004;
         pts3.push(new T.Vector3(Math.cos(a) * r, h, Math.sin(a) * r));
       }
-      const tube = new T.TubeGeometry(new T.CatmullRomCurve3(pts3), 60, 0.0035, 5, false);
+      const tube = new T.TubeGeometry(new T.CatmullRomCurve3(pts3), 60, 0.0028, 5, false);
       const m = mesh(tube, noodle);
       m.scale.y = 0.95;
       g.add(m);
     }
-    // creamy topping, parmesan, parsley & pepper
-    g.add(mesh(wobble(new T.SphereGeometry(0.03, 16, 10), 0.004), mat(0xfaedc8, 0.3), { y: 0.06, s: [1, 0.35, 1] }));
+    // julienned vegetables: carrot, capsicum, cabbage
+    [[0xe8741f, 26], [0x2f8a33, 22], [0xe6efc4, 22]].forEach(([color, count]) =>
+      g.add(
+        sprinkle(new T.BoxGeometry(1, 1, 1), mat(color, 0.45), count, (d) => {
+          const a = rand(0, 6.28), r = rand(0, 0.075);
+          d.position.set(Math.cos(a) * r, 0.07 - r * 0.42, Math.sin(a) * r);
+          d.rotation.set(rand(-0.4, 0.4), rand(0, 3), rand(-0.4, 0.4));
+          d.scale.set(0.034, 0.003, 0.004);
+        })
+      )
+    );
+    // spring onion rings & sesame
     g.add(
-      sprinkle(new T.BoxGeometry(1, 1, 1), mat(0xfff4d2, 0.6), 18, (d) => {
+      sprinkle(new T.CylinderGeometry(1, 1, 1, 8), mat(0x5fae3a, 0.5), 30, (d) => {
+        const a = rand(0, 6.28), r = rand(0, 0.06);
+        d.position.set(Math.cos(a) * r, 0.074 - r * 0.42, Math.sin(a) * r);
+        d.scale.set(0.004, 0.002, 0.004);
+      })
+    );
+    g.add(
+      sprinkle(new T.SphereGeometry(1, 5, 4), mat(0xf3e6c4, 0.6), 40, (d) => {
+        const a = rand(0, 6.28), r = rand(0, 0.07);
+        d.position.set(Math.cos(a) * r, 0.074 - r * 0.42, Math.sin(a) * r);
+        d.scale.set(0.0018, 0.001, 0.0012);
+      })
+    );
+    return g;
+  }
+
+  // ---- 🧆 Kitchen Garden Special Pakoda --------------------------------------
+  function pakoda() {
+    const g = new T.Group();
+    const golden = [0xc9832e, 0xb8701f, 0xd6963f, 0xa9621a];
+    // heap of 12 craggy fritters
+    for (let i = 0; i < 12; i++) {
+      const layer = i < 7 ? 0 : i < 11 ? 1 : 2;
+      const a = (i / (layer === 0 ? 7 : 4)) * Math.PI * 2 + layer;
+      const r = layer === 0 ? 0.06 : layer === 1 ? 0.03 : 0;
+      const geo = wobble(new T.IcosahedronGeometry(0.026, 2), 0.009);
+      g.add(
+        mesh(geo, mat(golden[i % 4], 0.78), {
+          x: Math.cos(a) * r - 0.015, y: 0.02 + layer * 0.026, z: Math.sin(a) * r, ry: rand(0, 3), s: [1.25, 0.8, 1],
+        })
+      );
+    }
+    // fried green chilli and onion rings on the side
+    g.add(mesh(new T.CapsuleGeometry(0.006, 0.07, 4, 8), mat(0x3f7f22, 0.35), { x: 0.085, y: 0.007, z: -0.03, rz: Math.PI / 2, ry: 0.6 }));
+    for (let i = 0; i < 3; i++) {
+      g.add(mesh(new T.TorusGeometry(0.02 - i * 0.004, 0.0028, 6, 20), mat(0xd9a0c4, 0.45), { x: 0.07, y: 0.004, z: 0.06, rx: Math.PI / 2 }));
+    }
+    g.add(katori(-0.095, 0.07, 0x4f9a3a));
+    return g;
+  }
+
+  // ---- 🍛 Kitchen Garden Special Biryani -------------------------------------
+  function biryani() {
+    const g = new T.Group();
+    // copper handi
+    const pts = [[0, 0], [0.07, 0], [0.095, 0.03], [0.1, 0.06], [0.088, 0.085], [0.092, 0.092]].map(([x, y]) => new T.Vector2(x, y));
+    g.add(mesh(new T.LatheGeometry(pts, 40), mat(0xb5652f, 0.32, { metalness: 0.85, side: T.DoubleSide })));
+    g.add(mesh(new T.TorusGeometry(0.091, 0.005, 8, 40), mat(0xd08a4c, 0.3, { metalness: 0.9 }), { y: 0.092, rx: Math.PI / 2 }));
+    // mounded rice, mostly white with saffron-orange patches
+    g.add(mesh(wobble(new T.SphereGeometry(0.088, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), 0.004), mat(0xf4ead2, 0.75), { y: 0.075, s: [1, 0.42, 1] }));
+    [[0xf2a23a, 160], [0xfdf8ea, 220]].forEach(([color, count]) =>
+      g.add(
+        sprinkle(new T.CapsuleGeometry(1, 3, 2, 4), mat(color, 0.6), count, (d) => {
+          const a = rand(0, 6.28), r = Math.sqrt(Math.random()) * 0.082;
+          d.position.set(Math.cos(a) * r, 0.077 + Math.sqrt(Math.max(0, 1 - (r / 0.088) ** 2)) * 0.037, Math.sin(a) * r);
+          d.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+          d.scale.setScalar(0.0016);
+        })
+      )
+    );
+    // chicken pieces, fried onions, mint
+    for (let i = 0; i < 4; i++) {
+      const a = i * 1.7 + 0.4;
+      g.add(mesh(wobble(new T.SphereGeometry(0.018, 12, 8), 0.004), mat(0x9a4a1e, 0.6), { x: Math.cos(a) * 0.04, y: 0.1, z: Math.sin(a) * 0.04, s: [1.3, 0.8, 1] }));
+    }
+    g.add(
+      sprinkle(new T.TorusGeometry(1, 0.35, 4, 8, Math.PI), mat(0x6b3410, 0.7), 24, (d) => {
         const a = rand(0, 6.28), r = rand(0, 0.05);
-        d.position.set(Math.cos(a) * r, 0.064 - r * 0.3, Math.sin(a) * r);
+        d.position.set(Math.cos(a) * r, 0.111 - r * 0.2, Math.sin(a) * r);
         d.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
-        d.scale.set(0.012, 0.001, 0.006);
+        d.scale.setScalar(0.007);
       })
     );
     g.add(
-      sprinkle(new T.BoxGeometry(1, 1, 1), mat(0x2f8a2a, 0.5), 60, (d) => {
-        const a = rand(0, 6.28), r = rand(0, 0.085);
-        d.position.set(Math.cos(a) * r, 0.068 - r * 0.45, Math.sin(a) * r);
-        d.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
-        d.scale.setScalar(0.003);
+      sprinkle(new T.SphereGeometry(1, 6, 4), mat(0x2f8a2a, 0.5), 8, (d, i) => {
+        d.position.set(rand(-0.03, 0.03), 0.114, rand(-0.03, 0.03));
+        d.rotation.y = i;
+        d.scale.set(0.009, 0.0012, 0.005);
       })
     );
+    // raita on the side
+    g.add(katori(0.12, 0.07, 0xf6f2e6, 0.03));
+    return g;
+  }
+
+  // ---- 🍮 Kala Jamun ----------------------------------------------------------
+  function kalaJamun() {
+    const g = new T.Group();
+    g.add(bowl(0xf7f3ec, 0.62));
+    g.add(mesh(new T.CylinderGeometry(0.068, 0.05, 0.014, 32), mat(0xc9822e, 0.05, { transparent: true, opacity: 0.85 }), { y: 0.012 }));
+    const jamun = mat(0x2a120a, 0.35, { emissive: 0x120400, emissiveIntensity: 0.3 });
+    [[-0.022, 0.006], [0.024, -0.008]].forEach(([x, z]) => {
+      g.add(mesh(wobble(new T.SphereGeometry(0.024, 24, 16), 0.0015), jamun, { x, y: 0.028, z, s: [1.08, 0.92, 1] }));
+    });
+    // pistachio slivers
     g.add(
-      sprinkle(new T.SphereGeometry(1, 5, 4), mat(0x1a1410, 0.8), 50, (d) => {
-        const a = rand(0, 6.28), r = rand(0, 0.08);
-        d.position.set(Math.cos(a) * r, 0.068 - r * 0.45, Math.sin(a) * r);
-        d.scale.setScalar(0.0014);
+      sprinkle(new T.BoxGeometry(1, 1, 1), mat(0x9cc45a, 0.5), 10, (d) => {
+        d.position.set(rand(-0.04, 0.04), 0.05, rand(-0.025, 0.02));
+        d.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+        d.scale.set(0.006, 0.0015, 0.0025);
       })
     );
     return g;
@@ -256,55 +312,13 @@
     return g;
   }
 
-  // ---- 🍫 Chocolate Lava Cake -------------------------------------------------
-  function lavaCake() {
-    const g = new T.Group();
-    // chocolate sauce zig-zag on the plate
-    const zig = [];
-    for (let i = 0; i <= 8; i++) zig.push(new T.Vector3(-0.1 + i * 0.025, 0.002, (i % 2 ? 1 : -1) * 0.03 + 0.07));
-    g.add(mesh(new T.TubeGeometry(new T.CatmullRomCurve3(zig), 60, 0.0025, 5), mat(0x2b1208, 0.15), { s: [1, 0.4, 1] }));
-    // cake body with domed top
-    const cakeMat = mat(0x3a1d12, 0.85);
-    const cake = new T.Group();
-    cake.add(mesh(wobble(new T.CylinderGeometry(0.044, 0.05, 0.05, 40, 3), 0.0015), cakeMat, { y: 0.025 }));
-    cake.add(mesh(wobble(new T.SphereGeometry(0.044, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), 0.0015), cakeMat, { y: 0.05, s: [1, 0.3, 1] }));
-    // powdered sugar dusting
-    cake.add(
-      sprinkle(new T.SphereGeometry(1, 4, 3), mat(0xffffff, 0.9), 120, (d) => {
-        const a = rand(0, 6.28), r = Math.sqrt(Math.random()) * 0.04;
-        d.position.set(Math.cos(a) * r, 0.063 - (r / 0.04) ** 2 * 0.012, Math.sin(a) * r);
-        d.scale.setScalar(0.0012);
-      })
-    );
-    // molten lava oozing out of the front
-    const lava = mat(0x4a1a0a, 0.12, { emissive: 0x1a0500, emissiveIntensity: 0.4 });
-    cake.add(mesh(wobble(new T.SphereGeometry(0.02, 20, 14), 0.002), lava, { x: 0, y: 0.022, z: 0.045, s: [1.2, 0.8, 0.8] }));
-    cake.add(mesh(wobble(new T.SphereGeometry(0.035, 24, 12), 0.003), lava, { x: 0.004, y: 0.003, z: 0.065, s: [1.1, 0.12, 0.9] }));
-    cake.position.set(-0.025, 0, -0.01);
-    g.add(cake);
-    // vanilla ice cream scoop
-    g.add(mesh(wobble(new T.SphereGeometry(0.026, 24, 16), 0.003), mat(0xfff1d2, 0.55), { x: 0.07, y: 0.022, z: -0.02 }));
-    g.add(mesh(new T.SphereGeometry(0.004, 8, 6), mat(0x2a1a10, 0.8), { x: 0.074, y: 0.046, z: -0.018 }));
-    // fresh strawberry
-    const berryPts = [];
-    for (let i = 0; i <= 12; i++) {
-      const t = i / 12;
-      berryPts.push(new T.Vector2(Math.sin(t * Math.PI) * 0.016 * (0.4 + t * 0.7), t * 0.034));
-    }
-    const berry = mesh(new T.LatheGeometry(berryPts, 20), mat(0xd01f35, 0.3), { x: 0.06, y: 0.018, z: 0.05, rz: 1.25, ry: 0.4 });
-    g.add(berry);
-    g.add(mesh(new T.ConeGeometry(0.012, 0.006, 6), mat(0x2f7a2c, 0.6), { x: 0.03, y: 0.022, z: 0.046, rz: 1.25, ry: 0.4 }));
-    // mint leaf on top
-    g.add(mesh(new T.SphereGeometry(0.012, 10, 6), mat(0x3f9a3a, 0.45), { x: -0.02, y: 0.068, z: -0.012, rz: 0.4, s: [1.2, 0.15, 0.6] }));
-    return g;
-  }
-
   const BUILDERS = {
-    margherita: pizza,
-    alfredo: pasta,
     'paneer-tikka': paneerTikka,
+    'kg-pakoda': pakoda,
+    'hakka-noodles': noodles,
+    'kg-biryani': biryani,
     'cold-coffee': coldCoffee,
-    'lava-cake': lavaCake,
+    'kala-jamun': kalaJamun,
   };
 
   F.create = function (id) {
