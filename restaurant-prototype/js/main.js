@@ -57,12 +57,27 @@
       $('#curtain-status').textContent = 'Setting the tables…';
       // let the curtain paint before the (synchronous) scene build
       requestAnimationFrame(() =>
-        setTimeout(() => {
-          KG.scene.init($('#stage'), sceneCallbacks());
-          KG.people.init({ onWaiterClick: () => KG.ui.openChat() });
+        setTimeout(async () => {
+          const fill = $('#bar-fill');
+          const status = $('#curtain-status');
+          try {
+            if (KG.assets) {
+              await KG.assets.load((p, label) => {
+                fill.style.width = Math.round(70 + p * 18) + '%';
+                if (label) status.textContent = label;
+              });
+            }
+          } catch (err) {
+            console.warn('Asset load failed, using the lighter scene.', err);
+          }
+          await KG.scene.init($('#stage'), sceneCallbacks());
+          KG.people.init({
+            onWaiterClick: () => KG.ui.openChat(),
+            onGuestClick: (id) => KG.ui.openDiner(id),
+          });
           built = true;
-          $('#bar-fill').style.width = '100%';
-          $('#curtain-status').textContent = 'Welcome in!';
+          fill.style.width = '100%';
+          status.textContent = 'Welcome in!';
           setTimeout(() => {
             curtain.classList.add('gone');
             setTimeout(() => { curtain.hidden = true; curtain.classList.remove('gone'); }, 700);
@@ -112,12 +127,15 @@
         KG.people.waiter.goHome();
         setMode(KG.scene.getMode(), true);
       },
+      onKitchen: (on) => KG.ui.setKitchen(on),
+      onFrame: () => {},
     };
   }
 
   function close() {
     setSound(false);
     KG.ui.closeAll();
+    KG.ui.setKitchen(false);
     $('#joystick').hidden = true;
     $('#waiter-bubble').hidden = true;
     document.body.classList.remove('in-3d');
@@ -138,12 +156,17 @@
       if (e.key !== 'Escape' || $('#view').hidden) return;
       if (KG.ui.closeTop()) return;
       if (KG.scene.getSeated()) KG.scene.standUp();
+      else if (KG.scene.inKitchen()) KG.scene.backToDining();
       else close();
     });
   }
 
   function setMode(m, silent) {
     if (!silent && KG.scene.getSeated()) return showHint('Stand up first to look around or walk');
+    if (!silent && KG.scene.inKitchen()) {
+      KG.scene.backToDining();
+      return;
+    }
     const actual = silent ? m : KG.scene.setMode(m);
     document.querySelectorAll('[data-mode]').forEach((b) => {
       const on = b.dataset.mode === actual;

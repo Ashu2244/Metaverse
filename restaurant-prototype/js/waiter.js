@@ -24,7 +24,7 @@
 
   Wt.name = 'Arjun';
   Wt.init = (h) => (hooks = h || {});
-  Wt.quickChips = ['Best sellers?', 'Veg options?', 'Book this table'];
+  Wt.quickChips = ['Best sellers?', 'Veg options?', 'How spicy?', 'Book this table'];
 
   const ALIASES = {
     'paneer-tikka': ['paneer tikka', 'paneer', 'tikka', 'tandoor'],
@@ -87,11 +87,14 @@
     const table = hooks.seatedTable && hooks.seatedTable();
 
     // --- greetings & thanks ---
+    const hinglish = has(text, /\b(kya|hai|hain|kitna|kitni|batao|bataiye|chahiye|mujhe|theek|accha|nahi|haan|ji|bhai|yaar|spicy hai|kitne time)\b/);
     if (!first && has(text, /^\s*(hi|hello|hey|namaste|sat sri akal|good (morning|evening|afternoon))\b/)) {
-      return { text: `Namaste! 🙏 I'm ${Wt.name}. Ask me for our best sellers, veg options, or I can book you a table.`, chips: Wt.quickChips };
+      return { text: hinglish
+        ? `Namaste ji! 🙏 Main ${Wt.name} hoon. Best sellers, veg options, spice level — kuch bhi poochho.`
+        : `Namaste! 🙏 I'm ${Wt.name}. Ask me for our best sellers, veg options, or I can book you a table.`, chips: Wt.quickChips };
     }
     if (has(text, /\b(thank|thanks|thx|shukriya|dhanyavad)\b/)) {
-      return { text: pick(['My pleasure! 😊 Anything else?', 'Always happy to help. Enjoy!']), chips: ['View my order', 'Best sellers?'] };
+      return { text: pick(['My pleasure! 😊 Anything else?', 'Shukriya! Enjoy your meal.']), chips: ['View my order', 'Best sellers?'] };
     }
 
     // --- book a table ---
@@ -161,6 +164,23 @@
       return { text: `Veg options 🟢\n${veg.map(line).join('\n')}`, chips: ['Add Paneer Tikka', 'Show Special Pakoda in 3D', 'Show Hakka Noodles in 3D'] };
     }
 
+    // --- spice / prep time (before price: "kitna spicy" is not a price question) ---
+    if (has(text, /\b(spice|spicy|teekha|mirchi|how hot|kitna spicy)\b/)) {
+      const d = first || byId['paneer-tikka'];
+      const level = ['not spicy', 'mild', 'medium spicy', 'quite spicy'][d.spice] || 'mild';
+      showOnTable(d);
+      return { text: hinglish
+        ? `${d.name} ${level} hai. Kam spicy chahiye to kitchen ko bol dena. Maine plate pe dikha diya.`
+        : `The ${d.name} is ${level}. We can tone it down if you like. I've put it on your table.`, chips: dishChips(d) };
+    }
+    if (has(text, /\b(prep|ready|how long|kitni der|kitne time|wait|minutes)\b/)) {
+      if (first) return { text: `${first.name} takes about ${first.prepMins} minutes.`, chips: dishChips(first) };
+      return { text: 'Most plates are ready in 10–20 minutes. Cold Coffee is about 5.', chips: ['Best sellers?'] };
+    }
+    if (has(text, /\b(chef|kitchen|tandoor|wok|kadhai|cook)\b/) && !first) {
+      return { text: 'Our open kitchen is through the arch at the back. Ramesh is on the kadhai, Iqbal at the tandoor, and Mei on the wok. Tap Visit Kitchen to walk in.', chips: ['Best sellers?', 'Veg options?'] };
+    }
+
     // --- price ---
     if (has(text, /\b(price|cost|how much|rate|kitna|kitne)\b/)) {
       if (first) return { text: `${line(first)}.`, chips: dishChips(first) };
@@ -169,7 +189,7 @@
 
     // --- moods ---
     const mood =
-      has(text, /\b(spicy|spice|hot|teekha|chatpata)\b/) ? 'paneer-tikka' :
+      has(text, /\b(chatpata|something spicy)\b/) ? 'paneer-tikka' :
       has(text, /\b(sweet|dessert|meetha)\b/) ? 'kala-jamun' :
       has(text, /\b(drink|thirsty|beverage|cold|coffee)\b/) ? 'cold-coffee' :
       has(text, /\b(snack|starter|light|tea time|chai)\b/) ? 'kg-pakoda' :
@@ -182,7 +202,8 @@
 
     // --- a dish on its own ---
     if (first) {
-      return { text: `${first.emoji} **${first.name}** — ${f(first.price)}${first.unit ? ` (${first.unit})` : ''}\n${first.desc}`, chips: dishChips(first) };
+      const spice = ['not spicy', 'mild', 'medium', 'spicy'][first.spice];
+      return { text: `${first.emoji} **${first.name}** — ${f(first.price)}${first.unit ? ` (${first.unit})` : ''}\n${first.desc}\n${first.veg ? 'Veg' : 'Non-veg'} · ${spice} · about ${first.prepMins} min.`, chips: dishChips(first) };
     }
 
     // --- info ---

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="preload" as="image" href="assets/photos/front.png" />
-  <link rel="stylesheet" href="css/styles.css?v=3.0.0" />
+  <link rel="stylesheet" href="css/styles.css?v=4.1.0" />
 </head>
 <body>
   <!-- ======================= Homepage ======================= -->
@@ -70,6 +70,7 @@
         <svg class="snd-on" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z" /></svg>
         <svg class="snd-off" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zm12.6 3 2.7-2.7-1.3-1.3-2.7 2.7-2.7-2.7-1.3 1.3 2.7 2.7-2.7 2.7 1.3 1.3 2.7-2.7 2.7 2.7 1.3-1.3-2.7-2.7z" /></svg>
       </button>
+      <button id="kitchen-btn" class="kitchen-jump" type="button">Visit Kitchen</button>
       <button id="cart-btn" class="round cart-btn" type="button" aria-label="Your order" title="Your order">
         <svg viewBox="0 0 24 24"><path d="M3 4h2.2l2.4 11h10.2L20 7.5H6.4M10 20a1 1 0 1 0 0-.01M17 20a1 1 0 1 0 0-.01" /></svg>
         <span id="cart-count" class="badge" hidden>0</span>
@@ -79,6 +80,9 @@
     <div id="hint" class="glass hint"></div>
     <div id="joystick" hidden><div id="joy-knob"></div></div>
     <div id="waiter-bubble" class="waiter-bubble" hidden></div>
+    <div id="chef-bubble" class="waiter-bubble chef-bubble" hidden></div>
+    <div id="guest-marks"></div>
+    <button id="back-dining" class="glass chip back-dining" type="button" hidden>← Back to Dining</button>
     <div id="table-tip" class="table-tip" hidden></div>
     <div id="toast" class="glass toast" role="status" aria-live="polite"></div>
 
@@ -121,12 +125,14 @@
           <h2>Arjun</h2>
           <p><span class="live-dot"></span>Your waiter · replies instantly</p>
         </div>
+        <button id="voice-btn" class="round voice-btn" type="button" aria-pressed="false" title="Speak replies" aria-label="Toggle spoken replies">🔊</button>
         <button id="chat-close" class="x" type="button" aria-label="Close chat">✕</button>
       </header>
       <ul id="chat-log" class="chat-log" aria-live="polite"></ul>
       <div id="chat-chips" class="chips"></div>
       <form id="chat-form" class="chat-form" autocomplete="off">
-        <input id="chat-input" type="text" placeholder="Ask about dishes, prices, booking…" aria-label="Message the waiter" />
+        <button id="mic-btn" class="mic-btn" type="button" aria-label="Speak to the waiter" title="Speak" hidden>🎤</button>
+        <input id="chat-input" type="text" placeholder="Ask in English or Hinglish…" aria-label="Message the waiter" />
         <button type="submit" aria-label="Send">
           <svg viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7-7-1z" /></svg>
         </button>
@@ -173,6 +179,25 @@
         <p class="wa-note">Opens WhatsApp with your table, dishes and total filled in. Nothing is charged here.</p>
       </footer>
     </aside>
+
+    <!-- Seated diner conversation -->
+    <section id="diner-panel" class="glass panel diner-panel" aria-label="Chat with a guest" hidden>
+      <header class="panel-head">
+        <div>
+          <h2 id="diner-name">Guest</h2>
+          <p id="diner-blurb"></p>
+        </div>
+        <button id="diner-close" class="x" type="button" aria-label="Close conversation">✕</button>
+      </header>
+      <ul id="diner-log" class="chat-log"></ul>
+      <div id="diner-chips" class="chips"></div>
+      <form id="diner-form" class="chat-form" autocomplete="off">
+        <input id="diner-input" type="text" placeholder="Ask them something…" aria-label="Message the guest" />
+        <button type="submit" aria-label="Send">
+          <svg viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-3-7-7-1z" /></svg>
+        </button>
+      </form>
+    </section>
   </div>
 
   <!-- Curtain shown while the 3D restaurant is being built -->
@@ -218,11 +243,18 @@
     import * as THREE_NS from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+    import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+    import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
-    window.THREE = Object.assign({}, THREE_NS, { OrbitControls, RoomEnvironment });
+    window.THREE = Object.assign({}, THREE_NS, {
+      OrbitControls, RoomEnvironment, GLTFLoader, RGBELoader, KTX2Loader, MeshoptDecoder, cloneSkinned,
+    });
 
-    const APP_VERSION = '3.0.0'; // bump after editing JS so browsers fetch fresh files
-    const files = ['js/data.js', 'js/textures.js', 'js/food.js', 'js/scene.js', 'js/people.js', 'js/audio.js', 'js/cart.js', 'js/waiter.js', 'js/ui.js', 'js/main.js'];
+    const APP_VERSION = '4.1.3'; // bump after editing JS so browsers fetch fresh files
+    const files = ['js/data.js', 'js/textures.js', 'js/assets.js', 'js/food.js', 'js/people.js', 'js/scene.js', 'js/kitchen.js', 'js/audio.js', 'js/cart.js', 'js/waiter.js', 'js/ui.js', 'js/main.js'];
     for (let i = 0; i < files.length; i++) {
       await new Promise((resolve, reject) => {
         const s = document.createElement('script');

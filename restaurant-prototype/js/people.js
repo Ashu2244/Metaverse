@@ -1,10 +1,8 @@
 /* =============================================================================
  * people.js — Waiter avatar + other guests (NPCs)
  * -----------------------------------------------------------------------------
- * Stylized procedural humanoids with simple joint rigs (hips/knees/shoulders/
- * elbows) animated in code — no model files needed. To use a real rigged
- * character later, load a GLB (e.g. Ready Player Me + Mixamo animations) and
- * drive it from the same state machine in KG.people.waiter.
+ * Uses rigged CC0 GLB people when they load (walk / idle / wave). If a model
+ * is missing, the original procedural humanoids stay as a fallback.
  *
  * KG.people.init(hooks)           hooks: { onWaiterClick }
  * KG.people.waiter.goToTable(id)  walk to the guest's table and greet
@@ -25,7 +23,6 @@
     return m;
   }
 
-  /** A pivot group (joint) with an optional mesh hanging below it. */
   function joint(x, y, z) {
     const g = new T.Group();
     g.position.set(x, y, z);
@@ -33,7 +30,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Humanoid builder (~1.75 m tall, faces +z)
+  // Procedural fallback (~1.75 m tall, faces +z)
   // ---------------------------------------------------------------------------
   function createPerson(o) {
     const skin = mat(o.skin || 0xc98c64, 0.6);
@@ -43,10 +40,9 @@
     const hair = mat(o.hair || 0x1b120c, 0.9);
 
     const root = new T.Group();
-    const body = new T.Group(); // bobs while walking
+    const body = new T.Group();
     root.add(body);
 
-    // Legs: hip → thigh → knee → shin → shoe
     const legs = [-0.1, 0.1].map((x) => {
       const hip = joint(x, 0.92, 0);
       hip.add(part(new T.CapsuleGeometry(0.075, 0.32, 4, 10), pants, 0, -0.22, 0));
@@ -58,13 +54,11 @@
       return { hip, knee };
     });
 
-    // Torso + optional vest/apron
     body.add(part(new T.BoxGeometry(0.34, 0.16, 0.2), pants, 0, 0.98, 0));
     const torso = part(new T.CapsuleGeometry(0.17, 0.34, 6, 14), o.vest ? mat(o.vest, 0.55) : shirt, 0, 1.3, 0);
     torso.scale.set(1.08, 1, 0.72);
     body.add(torso);
     if (o.vest) {
-      // white shirt front + bow tie
       body.add(part(new T.BoxGeometry(0.1, 0.3, 0.02), shirt, 0, 1.38, 0.125));
       body.add(part(new T.BoxGeometry(0.09, 0.035, 0.03), mat(0x111111, 0.4), 0, 1.5, 0.14));
     }
@@ -75,10 +69,9 @@
       body.add(part(new T.BoxGeometry(0.4, 0.04, 0.24), mat(o.apron, 0.85), 0, 1.08, 0));
     }
 
-    // Arms: shoulder → upper arm → elbow → forearm → hand
     const arms = [-1, 1].map((side) => {
       const shoulder = joint(side * 0.23, 1.5, 0);
-      shoulder.add(part(new T.CapsuleGeometry(0.055, 0.22, 4, 10), o.vest ? shirt : shirt, 0, -0.15, 0));
+      shoulder.add(part(new T.CapsuleGeometry(0.055, 0.22, 4, 10), shirt, 0, -0.15, 0));
       const elbow = joint(0, -0.3, 0);
       elbow.add(part(new T.CapsuleGeometry(0.048, 0.2, 4, 10), shirt, 0, -0.13, 0));
       elbow.add(part(new T.SphereGeometry(0.05, 12, 10), skin, 0, -0.29, 0));
@@ -88,7 +81,6 @@
       return { shoulder, elbow };
     });
 
-    // Head
     const neck = joint(0, 1.6, 0);
     neck.add(part(new T.CylinderGeometry(0.05, 0.055, 0.08, 10), skin, 0, 0.03, 0));
     const head = part(new T.SphereGeometry(0.115, 24, 18), skin, 0, 0.17, 0);
@@ -107,14 +99,102 @@
     if (o.mustache) neck.add(part(new T.BoxGeometry(0.06, 0.012, 0.01), hair, 0, 0.145, 0.112));
     body.add(neck);
 
-    return { root, body, legs, arms, neck };
+    return { root, body, legs, arms, neck, gltf: false };
   }
 
-  // ---------------------------------------------------------------------------
-  // Poses
-  // ---------------------------------------------------------------------------
+  function boneMap(root) {
+    const bones = {};
+    root.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+    return bones;
+  }
+
+  function play(person, name, fade = 0.2) {
+    if (!person.actions || !person.actions[name]) return;
+    const next = person.actions[name];
+    if (person.current === next) return;
+    next.reset().fadeIn(fade).play();
+    if (person.current) person.current.fadeOut(fade);
+    person.current = next;
+  }
+
+  function spawnGltf(kind) {
+    const src = KG.assets && KG.assets.characters && KG.assets.characters[kind];
+    if (!src || !T.cloneSkinned) return null;
+    const root = T.cloneSkinned(src.scene);
+    root.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        o.frustumCulled = false;
+      }
+    });
+    const mixer = new T.AnimationMixer(root);
+    const actions = {};
+    (src.animations || []).forEach((clip) => { actions[clip.name] = mixer.clipAction(clip); });
+    const bones = boneMap(root);
+    const person = {
+      root,
+      body: root,
+      neck: bones.neck || root,
+      mixer,
+      actions,
+      bones,
+      current: null,
+      gltf: true,
+      legs: [
+        { hip: { rotation: bones.thigh_L ? bones.thigh_L.rotation : { x: 0 } }, knee: { rotation: bones.calf_L ? bones.calf_L.rotation : { x: 0 } } },
+        { hip: { rotation: bones.thigh_R ? bones.thigh_R.rotation : { x: 0 } }, knee: { rotation: bones.calf_R ? bones.calf_R.rotation : { x: 0 } } },
+      ],
+      arms: [
+        { shoulder: { rotation: bones.upperarm_L ? bones.upperarm_L.rotation : { x: 0, z: 0 } }, elbow: { rotation: bones.forearm_L ? bones.forearm_L.rotation : { x: 0 } } },
+        { shoulder: { rotation: bones.upperarm_R ? bones.upperarm_R.rotation : { x: 0, z: 0 } }, elbow: { rotation: bones.forearm_R ? bones.forearm_R.rotation : { x: 0 } } },
+      ],
+    };
+    play(person, 'idle', 0);
+    return person;
+  }
+
+  // Sit overlay is applied after the idle clip, as local twists. The tevy
+  // thigh bones rest with a ~180° bind rotation, so writing Euler angles
+  // directly folds the legs the wrong way.
+  const SIT = { hipDrop: 0.4, thigh: 1.42, calf: -1.48, foot: 0.22, spine: 0.1, forearm: -0.55 };
+  P.sit = SIT;
+  const _sitQ = new T.Quaternion();
+  const _sitX = new T.Vector3(1, 0, 0);
+
+  function twist(bone, angle) {
+    if (!bone || !angle) return;
+    _sitQ.setFromAxisAngle(_sitX, angle);
+    bone.quaternion.multiply(_sitQ);
+  }
+
+  function applySit(person) {
+    if (!person.seated || !person.bones) return;
+    const b = person.bones;
+    if (b.hips) b.hips.position.y -= SIT.hipDrop;
+    twist(b.thigh_L, SIT.thigh);
+    twist(b.thigh_R, SIT.thigh);
+    twist(b.calf_L, SIT.calf);
+    twist(b.calf_R, SIT.calf);
+    twist(b.foot_L, SIT.foot);
+    twist(b.foot_R, SIT.foot);
+    twist(b.spine, SIT.spine);
+    twist(b.forearm_L, SIT.forearm);
+    twist(b.forearm_R, SIT.forearm);
+  }
+  P.applySit = applySit;
+
+  function sitGltf(person) {
+    person.seated = true;
+    play(person, 'idle', 0);
+  }
+
+  /** Standing chef used by the open kitchen. */
+  P.makeChef = (look, kind = 'walker') => spawnGltf(kind) || createPerson(look);
+
   function seatedPose(p) {
-    p.root.position.y = -0.42; // hips at chair height
+    if (p.gltf) return sitGltf(p);
+    p.root.position.y = -0.42;
     p.legs.forEach((l) => {
       l.hip.rotation.x = -Math.PI / 2;
       l.knee.rotation.x = Math.PI / 2;
@@ -124,56 +204,59 @@
   // ---------------------------------------------------------------------------
   // Waiter
   // ---------------------------------------------------------------------------
-  const HOME = new T.Vector3(1.5, 0, -6.9); // just inside the entrance, past the counter
-  const AISLE_X = 0;                        // central aisle running down the hall
+  const HOME = new T.Vector3(1.5, 0, -6.9);
+  const AISLE_X = 0;
 
   function createWaiter(onClick) {
-    const p = createPerson({ skin: 0xb97a55, vest: 0x1d1d22, apron: 0xf4f1ea, pants: 0x18181c, hair: 0x120b07, mustache: true });
+    const p = spawnGltf('walker') || createPerson({ skin: 0xb97a55, vest: 0x1d1d22, apron: 0xf4f1ea, pants: 0x18181c, hair: 0x120b07, mustache: true });
 
-    // Silver tray held in the left hand
     const tray = new T.Group();
     tray.add(part(new T.CylinderGeometry(0.17, 0.17, 0.012, 32), new T.MeshStandardMaterial({ color: 0xd8d8d8, metalness: 1, roughness: 0.2 })));
     const glass = new T.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, roughness: 0.05 });
     tray.add(part(new T.CylinderGeometry(0.03, 0.026, 0.1, 14), glass, 0.06, 0.056, 0.02));
     tray.add(part(new T.CylinderGeometry(0.03, 0.026, 0.1, 14), glass, -0.05, 0.056, -0.04));
-    tray.position.set(0, -0.3, 0.06);
-    tray.rotation.x = 1.65; // cancels shoulder + elbow bend so the tray stays level
-    p.arms[0].elbow.add(tray);
 
-    // Name badge
-    const badge = part(new T.BoxGeometry(0.06, 0.02, 0.005), new T.MeshStandardMaterial({ color: 0xc79a4b, metalness: 1, roughness: 0.3 }), 0.09, 1.42, 0.13);
-    p.body.add(badge);
+    if (p.gltf && p.bones.hand_L) {
+      tray.position.set(0.02, 0.04, 0.08);
+      tray.rotation.set(1.2, 0, 0.2);
+      p.bones.hand_L.add(tray);
+      if (p.bones.chest) {
+        const vest = new T.Group();
+        vest.add(part(new T.BoxGeometry(0.3, 0.36, 0.04), mat(0x1a1a1e, 0.62), 0, 0.02, 0.1));
+        vest.add(part(new T.BoxGeometry(0.08, 0.34, 0.03), mat(0xf4f1ea, 0.7), 0, 0.03, 0.125));
+        vest.add(part(new T.BoxGeometry(0.07, 0.02, 0.01), new T.MeshStandardMaterial({ color: 0xc79a4b, metalness: 1, roughness: 0.3 }), 0.08, 0.12, 0.13));
+        p.bones.chest.add(vest);
+      }
+    } else {
+      tray.position.set(0, -0.3, 0.06);
+      tray.rotation.x = 1.65;
+      p.arms[0].elbow.add(tray);
+      const badge = part(new T.BoxGeometry(0.06, 0.02, 0.005), new T.MeshStandardMaterial({ color: 0xc79a4b, metalness: 1, roughness: 0.3 }), 0.09, 1.42, 0.13);
+      p.body.add(badge);
+    }
 
     p.root.position.copy(HOME);
     p.root.rotation.y = 0;
     KG.scene.add(p.root, onClick || undefined);
 
-    const w = {
+    return {
       p,
       path: [],
-      state: 'idle',      // idle | walk | talk | wave | serve
+      state: 'idle',
       gestureT: 0,
       phase: 0,
       speed: 1.5,
-      facing: null,       // Vector3 to face when idle
+      facing: null,
       onArrive: null,
-      stop: HOME_STOP,    // where he currently is (or is heading)
+      stop: HOME_STOP,
     };
-    return w;
   }
 
-  /**
-   * Routes step sideways into the central aisle (x = AISLE_X), walk along it,
-   * then step out to the stop — the benches and planters sit either side,
-   * so he never walks through furniture. stop = { x, z }.
-   */
   const V = (x, z) => new T.Vector3(x, 0, z);
   const exitRoute = (stop) => [V(AISLE_X, stop.z)];
   const entryRoute = (stop) => [V(AISLE_X, stop.z), V(stop.x, stop.z)];
-
   const HOME_STOP = { x: HOME.x, z: HOME.z };
 
-  /** He stands at the aisle end of the table, ahead of the guest, so he's in view while serving. */
   function tableStop(tableId) {
     const t = KG.scene.getTables().find((tb) => tb.id === tableId);
     if (!t) return HOME_STOP;
@@ -200,7 +283,6 @@
         const step = Math.min(dist, w.speed * dt);
         r.position.x += (dx / dist) * step;
         r.position.z += (dz / dist) * step;
-        // turn smoothly toward walking direction
         const want = Math.atan2(dx, dz);
         let diff = want - r.rotation.y;
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -215,7 +297,17 @@
       r.rotation.y += diff * Math.min(1, dt * 5);
     }
 
-    // ---- animate joints ----
+    if (p.gltf) {
+      if (w.state === 'walk') play(p, 'walk');
+      else if (w.state === 'wave') play(p, 'wave');
+      else if (w.state === 'talk') play(p, 'look_around');
+      else play(p, 'idle');
+      p.mixer.update(dt);
+      w.gestureT = Math.max(0, w.gestureT - dt);
+      if (w.gestureT <= 0 && (w.state === 'talk' || w.state === 'wave' || w.state === 'serve')) w.state = 'idle';
+      return;
+    }
+
     const [legL, legR] = p.legs;
     const [armL, armR] = p.arms;
     const walking = w.state === 'walk';
@@ -228,11 +320,9 @@
     lerp(legR.knee.rotation, 'x', walking ? Math.max(0, s) * 0.7 : 0);
     p.body.position.y = walking ? Math.abs(Math.cos(w.phase)) * 0.035 : Math.sin(time * 1.6) * 0.006;
 
-    // left arm always carries the tray (forearm forward)
     lerp(armL.shoulder.rotation, 'x', walking ? -0.25 : -0.35);
     lerp(armL.elbow.rotation, 'x', -1.35);
 
-    // right arm: swing / talk / wave / serve gestures
     w.gestureT = Math.max(0, w.gestureT - dt);
     if (w.gestureT <= 0 && (w.state === 'talk' || w.state === 'wave' || w.state === 'serve')) w.state = 'idle';
     let shX = walking ? -s * 0.45 : 0, shZ = 0.08, elX = walking ? -0.25 : -0.1;
@@ -251,25 +341,78 @@
     lerp(armR.shoulder.rotation, 'z', shZ, 8);
     lerp(armR.elbow.rotation, 'x', elX, 8);
 
-    // head: nod while talking, glance around while idle
     const talking = w.state === 'talk';
     lerp(p.neck.rotation, 'x', talking ? Math.sin(time * 7) * 0.08 : 0, 6);
     lerp(p.neck.rotation, 'y', w.state === 'idle' && !w.facing ? Math.sin(time * 0.5) * 0.4 : 0, 3);
   }
 
   // ---------------------------------------------------------------------------
-  // Other guests (NPCs) — make the place feel alive
+  // Other guests (NPCs)
   // ---------------------------------------------------------------------------
   const GUESTS = [
-    { table: 2, side: 'back', look: { shirt: 0x8a2f3b, pants: 0x2a3550, hair: 0x2b1a10, skin: 0xd2a07c, longHair: true }, dish: 'kg-biryani' },
-    { table: 2, side: 'front', look: { shirt: 0x3b6e8f, pants: 0x222222, hair: 0x0e0a08, skin: 0xb07b56 }, dish: 'cold-coffee' },
-    { table: 4, side: 'back', look: { shirt: 0xe0b860, pants: 0x3a3a3a, hair: 0x15100c, skin: 0xa86d48, mustache: true }, dish: 'paneer-tikka' },
-    { table: 7, side: 'back', look: { shirt: 0x2f6b4a, pants: 0x1c1c1c, hair: 0x4a2a14, skin: 0xe0b08e, longHair: true }, dish: 'kala-jamun' },
-    { table: 7, side: 'front', look: { shirt: 0xf2efe8, pants: 0x30425a, hair: 0x0c0907, skin: 0xc28a62 }, dish: 'hakka-noodles' },
-    { table: 9, side: 'front', look: { shirt: 0x5b4a8a, pants: 0x2b2b2b, hair: 0x120c08, skin: 0xc8946c }, dish: 'cold-coffee' },
+    { id: 'meera', name: 'Meera', table: 2, side: 'back', model: 'hiker', look: { shirt: 0x8a2f3b, pants: 0x2a3550, hair: 0x2b1a10, skin: 0xd2a07c, longHair: true }, dish: 'kg-biryani',
+      blurb: 'College group · sharing biryani',
+      lines: {
+        order: 'We ordered the Kitchen Garden Special Biryani — chicken, saffron, and it came with raita. Totally worth it.',
+        food: 'Honestly really good. The biryani is fragrant and not oily. Spice is medium, we asked for extra raita.',
+        best: 'If you like rice, get the Special Biryani. And a Cold Coffee after.',
+        fallback: 'We come here after class. Ask me what we ordered, or what I would pick tonight.',
+      } },
+    { id: 'rohan', name: 'Rohan', table: 2, side: 'front', model: 'walker', look: { shirt: 0x3b6e8f, pants: 0x222222, hair: 0x0e0a08, skin: 0xb07b56 }, dish: 'cold-coffee',
+      blurb: 'College group · cold coffee',
+      lines: {
+        order: 'Just a Cold Coffee with Ice Cream. ₹90 and it is properly thick.',
+        food: 'Food is solid. Hakka Noodles from the next table smelled amazing.',
+        best: 'Cold Coffee, always. If you are hungry, add Special Pakoda.',
+        fallback: 'I am the coffee person at this table. What do you want to know?',
+      } },
+    { id: 'harpreet', name: 'Harpreet', table: 4, side: 'back', model: 'dog', look: { shirt: 0xe0b860, pants: 0x3a3a3a, hair: 0x15100c, skin: 0xa86d48, mustache: true }, dish: 'paneer-tikka',
+      blurb: 'Family dinner · Paneer Tikka',
+      lines: {
+        order: 'Paneer Tikka for the table. Kids finished it before the bread arrived!',
+        food: 'Very good. Tikka is smoky, medium spicy, and the mint chutney is fresh.',
+        best: 'Paneer Tikka tonight. If someone wants non-veg, the Special Biryani.',
+        fallback: 'Family dinner. The tikka is the reason we keep coming back.',
+      } },
+    { id: 'ananya', name: 'Ananya', table: 7, side: 'back', model: 'hiker', look: { shirt: 0x2f6b4a, pants: 0x1c1c1c, hair: 0x4a2a14, skin: 0xe0b08e, longHair: true }, dish: 'kala-jamun',
+      blurb: 'Sweet tooth · Kala Jamun',
+      lines: {
+        order: 'Kala Jamun, two pieces. Warm syrup, not too sweet.',
+        food: 'Lovely. We started with pakodas and ended with jamun.',
+        best: 'Save room for Kala Jamun. And try the Special Pakoda first.',
+        fallback: 'I always order dessert here. Ask me anything.',
+      } },
+    { id: 'kabir', name: 'Kabir', table: 7, side: 'front', model: 'walker', look: { shirt: 0xf2efe8, pants: 0x30425a, hair: 0x0c0907, skin: 0xc28a62 }, dish: 'hakka-noodles',
+      blurb: 'College group · Hakka Noodles',
+      lines: {
+        order: 'Hakka Noodles. Veg, light soy, and they toss it fresh in the kitchen.',
+        food: 'Really tasty and not too spicy. Good if you want something quick.',
+        best: 'Hakka Noodles if you are with friends. Pair it with Cold Coffee.',
+        fallback: 'We are a college group. Noodles are our usual order.',
+      } },
+    { id: 'simran', name: 'Simran', table: 9, side: 'front', model: 'hiker', look: { shirt: 0x5b4a8a, pants: 0x2b2b2b, hair: 0x120c08, skin: 0xc8946c }, dish: 'cold-coffee',
+      blurb: 'Regular · recommends Cold Coffee',
+      lines: {
+        order: 'Cold Coffee with Ice Cream. I get it every time I come.',
+        food: 'Consistent. I have been coming for months — paneer dishes are the safest bet.',
+        best: 'Cold Coffee, and Paneer Tikka if you are hungry.',
+        fallback: 'I am a regular. Ask me what I usually order.',
+      } },
   ];
 
-  function createGuests() {
+  P.guestById = (id) => GUESTS.find((g) => g.id === id);
+
+  P.guestReply = function (id, text) {
+    const g = GUESTS.find((x) => x.id === id);
+    if (!g) return '…';
+    const t = ' ' + String(text).toLowerCase() + ' ';
+    if (/\b(order|ordered|khaya|kya liya|what did)\b/.test(t)) return g.lines.order;
+    if (/\b(food|taste|kaisa|how is|spicy|accha)\b/.test(t)) return g.lines.food;
+    if (/\b(best|recommend|tonight|kya lu|suggest)\b/.test(t)) return g.lines.best;
+    return g.lines.fallback;
+  };
+
+  function createGuests(hooks) {
     const tables = KG.scene.getTables();
     const byTable = {};
     GUESTS.forEach((g) => ((byTable[g.table] = byTable[g.table] || {})[g.side] = g.dish));
@@ -277,22 +420,33 @@
 
     return GUESTS.map((g, i) => {
       const t = tables.find((tb) => tb.id === g.table);
-      const p = createPerson(g.look);
+      const p = spawnGltf(g.model) || createPerson(g.look);
       seatedPose(p);
       const back = g.side === 'back';
-      p.root.position.x = t.center.x;
-      p.root.position.z = t.center.z + (back ? -0.8 : 0.8); // on the bench seat
+      p.root.position.x = t.center.x + (p.gltf ? (i % 2 ? 0.27 : -0.27) : 0);
+      p.root.position.z = t.center.z + (back ? -0.7 : 0.7);
       p.root.rotation.y = back ? 0 : Math.PI;
-      KG.scene.add(p.root);
-      return { p, seed: i * 1.7, next: 2 + Math.random() * 4, gesture: 0 };
+      p.root.userData.guestId = g.id;
+      KG.scene.add(p.root, () => hooks.onGuestClick && hooks.onGuestClick(g.id));
+      return { p, g, seed: i * 1.7, next: 2 + Math.random() * 4, gesture: 0 };
     });
   }
 
   function updateGuest(g, dt, time) {
+    if (g.p.gltf) {
+      g.p.mixer.update(dt);
+      applySit(g.p);
+      const neck = g.p.bones.neck;
+      if (neck) {
+        neck.rotation.y += Math.sin(time * 0.7 + g.seed) * 0.18;
+        neck.rotation.x += Math.sin(time * 2.1 + g.seed) * 0.03;
+      }
+      return;
+    }
     const [armL, armR] = g.p.arms;
     g.next -= dt;
     if (g.next <= 0) {
-      g.gesture = 1.6; // take a bite / sip
+      g.gesture = 1.6;
       g.next = 4 + Math.random() * 6;
     }
     g.gesture = Math.max(0, g.gesture - dt);
@@ -302,7 +456,6 @@
     armR.elbow.rotation.x += ((eating ? -1.7 : -0.6) - armR.elbow.rotation.x) * k;
     armL.shoulder.rotation.x += (-0.75 - armL.shoulder.rotation.x) * k;
     armL.elbow.rotation.x += (-0.6 - armL.elbow.rotation.x) * k;
-    // chatting: gentle head turns and nods
     g.p.neck.rotation.y = Math.sin(time * 0.7 + g.seed) * 0.35;
     g.p.neck.rotation.x = Math.sin(time * 2.3 + g.seed) * 0.05 + (eating ? 0.15 : 0);
     g.p.body.position.y = Math.sin(time * 1.3 + g.seed) * 0.004;
@@ -313,12 +466,11 @@
   // ---------------------------------------------------------------------------
   P.init = function (hooks = {}) {
     const w = createWaiter(hooks.onWaiterClick ? () => hooks.onWaiterClick() : null);
-    const guests = createGuests();
+    const guests = createGuests(hooks);
     const bubble = document.getElementById('waiter-bubble');
     let bubbleTimer = 0;
 
     function walkTo(stop, onArrive) {
-      // If interrupted mid-walk, leave via the aisle nearest to where he is now.
       const pos = w.p.root.position;
       const from = w.path.length ? { x: pos.x, z: pos.z } : w.stop;
       w.facing = null;
@@ -330,14 +482,17 @@
     KG.scene.onUpdate((dt, time) => {
       updateWaiter(w, dt, time);
       guests.forEach((g) => updateGuest(g, dt, time));
+      P.guestMarks = guests.map((g) => ({
+        id: g.g.id,
+        name: g.g.name,
+        pos: g.p.root.position.clone().add(new T.Vector3(0, g.p.gltf ? 1.48 : 1.55, 0)),
+      }));
 
-      // keep the speech bubble above his head
       if (bubbleTimer > 0) {
         bubbleTimer -= dt;
         const head = w.p.root.position.clone().add(new T.Vector3(0, 2.05, 0));
         const pos = KG.scene.project(head, true);
         if (pos && bubbleTimer > 0) {
-          // keep the bubble on screen even if his head is just above the view
           bubble.hidden = false;
           bubble.style.left = Math.min(innerWidth - 130, Math.max(130, pos.x)) + 'px';
           bubble.style.top = Math.min(innerHeight - 160, Math.max(150, pos.y)) + 'px';

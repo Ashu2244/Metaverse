@@ -12,7 +12,7 @@
 
   // ---- tiny helpers ---------------------------------------------------------
   const mat = (color, roughness = 0.6, extra = {}) =>
-    new T.MeshStandardMaterial({ color, roughness, metalness: 0, ...extra });
+    new T.MeshPhysicalMaterial({ color, roughness, metalness: 0, clearcoat: roughness < 0.4 ? 0.35 : 0.08, ...extra });
 
   function mesh(geo, material, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s = null } = {}) {
     const m = new T.Mesh(geo, material);
@@ -224,24 +224,25 @@
       );
     }
     // two skewers of paneer, capsicum and onion
-    const charred = mat(0xd9782f, 0.75);
-    const paneer = mat(0xf2c27a, 0.7);
-    const capsicum = mat(0x2f8a33, 0.4);
-    const redOnion = mat(0x9c3b66, 0.45);
+    const charred = mat(0xb85a28, 0.48, { clearcoat: 0.28 });
+    const paneer = mat(0xf3ddb0, 0.42, { clearcoat: 0.22 });
+    const capsicum = mat(0x2f8a33, 0.32, { clearcoat: 0.35 });
+    const redOnion = mat(0x9c3b66, 0.38, { clearcoat: 0.2 });
+    const grill = mat(0x3a1608, 0.7);
     [-0.03, 0.035].forEach((z, k) => {
       const skewer = new T.Group();
       skewer.add(mesh(new T.CylinderGeometry(0.0018, 0.0018, 0.25, 6), mat(0xc9a36a, 0.8), { rz: Math.PI / 2 }));
       for (let i = 0; i < 5; i++) {
         const x = -0.085 + i * 0.042;
         if (i % 2 === 0) {
-          const cube = mesh(wobble(new T.BoxGeometry(0.028, 0.026, 0.028, 2, 2, 2), 0.002), i === 2 ? paneer : charred, {
+          const cube = mesh(wobble(new T.BoxGeometry(0.03, 0.024, 0.03, 3, 3, 3), 0.003), i === 2 ? paneer : charred, {
             x, ry: rand(-0.3, 0.3), rx: rand(-0.2, 0.2),
           });
           skewer.add(cube);
-          // char marks
-          skewer.add(mesh(new T.BoxGeometry(0.029, 0.004, 0.006), mat(0x3a1a08, 0.9), { x, y: 0.0135, z: rand(-0.008, 0.008) }));
+          skewer.add(mesh(new T.BoxGeometry(0.028, 0.003, 0.005), grill, { x, y: 0.0125, z: rand(-0.008, 0.008) }));
+          skewer.add(mesh(new T.BoxGeometry(0.005, 0.003, 0.026), grill, { x: x + 0.006, y: 0.0125 }));
         } else {
-          skewer.add(mesh(new T.BoxGeometry(0.008, 0.026, 0.024), i === 1 ? capsicum : redOnion, { x, rx: rand(-0.4, 0.4) }));
+          skewer.add(mesh(wobble(new T.BoxGeometry(0.01, 0.026, 0.026, 2, 2, 2), 0.002), i === 1 ? capsicum : redOnion, { x, rx: rand(-0.4, 0.4) }));
         }
       }
       skewer.position.set(0.015, 0.016, z);

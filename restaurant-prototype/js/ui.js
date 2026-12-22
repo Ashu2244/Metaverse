@@ -56,6 +56,7 @@
     $('#bk-plus').addEventListener('click', () => setGuests(guests() + 1));
     $('#bk-date').min = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
+    bindLife();
     KG.waiter.init({
       addToCart: (id, q) => { KG.cart.add(id, q); bumpCart(); },
       removeFromCart: (id) => KG.cart.remove(id),
@@ -362,6 +363,7 @@
       addMsg('waiter', r.text);
       setChips(r.chips);
       KG.people && KG.people.waiter && KG.people.waiter.say(r.text, 4);
+      speak(r.text);
     } catch (e) {
       typing.remove();
       addMsg('waiter', 'Sorry, something went wrong. Please try again.');
@@ -392,6 +394,7 @@
 
   U.closeTop = function () {
     if (isOpen('#cart-drawer')) return closeCart(), true;
+    if (isOpen('#diner-panel')) return closeDiner(), true;
     if (isOpen('#chat-panel')) return closeChat(), true;
     if (isOpen('#menu-panel')) return closeMenu(), true;
     return false;
@@ -401,6 +404,167 @@
     closeCart();
     closeChat();
     closeMenu();
+    closeDiner();
     $('#table-tip').hidden = true;
+    $('#chef-bubble').hidden = true;
   };
+
+  // ---------------------------------------------------------------------------
+  // Kitchen visit, chefs, diners, voice
+  // ---------------------------------------------------------------------------
+  let dinerId = null;
+  let chefTimer = 0;
+  let chefBubbleId = null;
+  const voiceOn = () => $('#voice-btn').getAttribute('aria-pressed') === 'true';
+
+  function speak(text) {
+    if (!voiceOn() || !window.speechSynthesis) return;
+    const plain = String(text).replace(/\*\*/g, '').replace(/[🟢🔴🙏😊👀📖🪑✅]/g, '');
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(plain);
+    u.rate = 1.02;
+    u.pitch = 1;
+    const voices = speechSynthesis.getVoices();
+    u.voice = voices.find((v) => /en-IN|hi-IN/i.test(v.lang)) || voices.find((v) => /^en/i.test(v.lang)) || null;
+    speechSynthesis.speak(u);
+  }
+
+  function bindLife() {
+    $('#kitchen-btn').addEventListener('click', () => {
+      if (KG.scene.inKitchen()) return;
+      closeDiner();
+      KG.scene.visitKitchen();
+    });
+    $('#back-dining').addEventListener('click', () => KG.scene.backToDining());
+    $('#voice-btn').addEventListener('click', () => {
+      const on = !voiceOn();
+      $('#voice-btn').setAttribute('aria-pressed', on);
+      $('#voice-btn').classList.toggle('on', on);
+      if (!on && window.speechSynthesis) speechSynthesis.cancel();
+    });
+
+    const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (Rec) {
+      $('#mic-btn').hidden = false;
+      const rec = new Rec();
+      rec.lang = 'en-IN';
+      rec.interimResults = false;
+      $('#mic-btn').addEventListener('click', () => {
+        try { rec.start(); $('#mic-btn').classList.add('hot'); } catch (e) { /* already started */ }
+      });
+      rec.onresult = (e) => {
+        const said = e.results[0][0].transcript;
+        $('#mic-btn').classList.remove('hot');
+        if (said) send(said);
+      };
+      rec.onend = () => $('#mic-btn').classList.remove('hot');
+      rec.onerror = () => $('#mic-btn').classList.remove('hot');
+    }
+
+    $('#diner-close').addEventListener('click', closeDiner);
+    $('#diner-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = $('#diner-input').value.trim();
+      if (text) { $('#diner-input').value = ''; dinerSay(text); }
+    });
+
+    KG.kitchen.onChef = (id) => {
+      const st = KG.kitchen.station(id);
+      if (!st) return;
+      const bubble = $('#chef-bubble');
+      bubble.hidden = false;
+      bubble.textContent = `${st.name}: ${st.line}`;
+      chefBubbleId = id;
+      chefTimer = 4.5;
+    };
+
+    KG.scene.onUpdate((dt) => {
+      if (chefTimer > 0) {
+        chefTimer -= dt;
+        const pos = chefBubbleId && KG.kitchen.chefWorld(chefBubbleId) && KG.scene.project(KG.kitchen.chefWorld(chefBubbleId), true);
+        if (pos && chefTimer > 0) {
+          $('#chef-bubble').style.left = Math.min(innerWidth - 140, Math.max(140, pos.x)) + 'px';
+          $('#chef-bubble').style.top = Math.min(innerHeight - 160, Math.max(120, pos.y)) + 'px';
+        } else $('#chef-bubble').hidden = true;
+      }
+      placeGuestMarks();
+    });
+  }
+
+  U.setKitchen = function (on) {
+    $('#back-dining').hidden = !on;
+    $('#kitchen-btn').classList.toggle('on', on);
+    document.body.classList.toggle('in-kitchen', on);
+  };
+
+  function placeGuestMarks() {
+    const layer = $('#guest-marks');
+    const marks = KG.people.guestMarks || [];
+    if (layer.childElementCount !== marks.length) {
+      layer.innerHTML = '';
+      marks.forEach((m) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'guest-mark';
+        b.dataset.id = m.id;
+        b.title = 'Talk to ' + m.name;
+        b.setAttribute('aria-label', 'Talk to ' + m.name);
+        b.textContent = '💬';
+        b.addEventListener('click', () => U.openDiner(m.id));
+        layer.appendChild(b);
+      });
+    }
+    marks.forEach((m, i) => {
+      const el = layer.children[i];
+      const p = KG.scene.project(m.pos);
+      if (!p || KG.scene.inKitchen()) { el.hidden = true; return; }
+      el.hidden = false;
+      el.style.left = p.x + 'px';
+      el.style.top = p.y + 'px';
+    });
+  }
+
+  U.openDiner = function (id) {
+    const g = KG.people.guestById(id);
+    if (!g) return;
+    dinerId = id;
+    closeChat();
+    $('#diner-name').textContent = g.name;
+    $('#diner-blurb').textContent = g.blurb;
+    $('#diner-log').innerHTML = '';
+    dinerLine('them', `Hi! I'm ${g.name}.`);
+    const chips = $('#diner-chips');
+    chips.innerHTML = '';
+    ['What did you order?', 'How is the food here?', 'Best dish for tonight?'].forEach((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = c;
+      b.addEventListener('click', () => dinerSay(c));
+      chips.appendChild(b);
+    });
+    $('#diner-panel').hidden = false;
+    const tables = KG.scene.getTables();
+    const t = tables.find((tb) => tb.id === g.table);
+    if (t) KG.scene.focusGuest(t.center.x, t.center.z + (g.side === 'back' ? -0.8 : 0.8));
+  };
+
+  function dinerLine(who, text) {
+    const li = document.createElement('li');
+    li.className = 'msg ' + (who === 'me' ? 'guest' : 'waiter');
+    li.textContent = text;
+    $('#diner-log').appendChild(li);
+    $('#diner-log').scrollTop = $('#diner-log').scrollHeight;
+  }
+
+  function dinerSay(text) {
+    dinerLine('me', text);
+    dinerLine('them', KG.people.guestReply(dinerId, text));
+  }
+
+  function closeDiner() {
+    if ($('#diner-panel').hidden) return;
+    $('#diner-panel').hidden = true;
+    dinerId = null;
+    KG.scene.releaseFocus();
+  }
 })();

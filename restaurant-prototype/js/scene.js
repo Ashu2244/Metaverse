@@ -22,8 +22,12 @@
   const isMobile = matchMedia('(pointer:coarse)').matches || innerWidth < 760;
   const canUsePhotos = location.protocol !== 'file:';
 
-  // Room dimensions (metres) — long narrow hall, entrance at z = -D/2
-  const W = 9, D = 22, H = 3.4;
+  // Room dimensions (metres) — long narrow hall, entrance at z = -D/2.
+  // KD is the open kitchen behind the back wall (z = D/2 … D/2+KD).
+  const W = 9, D = 22, H = 3.4, KD = 7.2;
+  const HALL = D + KD;          // floor length including the kitchen
+  const Z_BACK = D / 2 + KD;    // kitchen's far wall
+  const Z_FRONT = -D / 2;
   const TABLE_H = 0.76;
   const TABLE_W = 1.15, TABLE_D = 0.8;
 
@@ -40,6 +44,8 @@
   let mode = 'orbit';
   let tween = null;
   let preSeatPose = null;
+  let visit = null;       // pose saved when jumping to the kitchen
+  let focusPose = null;   // pose saved when leaning in to talk to a diner
   let walkDistance = 0;
   let frame = 0;
   let softDot;
@@ -51,7 +57,7 @@
   // ---------------------------------------------------------------------------
   // Initialisation
   // ---------------------------------------------------------------------------
-  S.init = function (container, callbacks) {
+  S.init = async function (container, callbacks) {
     cb = callbacks || {};
     clock = new T.Clock();
     raycaster = new T.Raycaster();
@@ -65,19 +71,30 @@
     renderer.shadowMap.type = T.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false; // refreshed a few times per second in loop()
     renderer.toneMapping = T.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.0;
+    renderer.toneMappingExposure = 0.92;
     renderer.outputColorSpace = T.SRGBColorSpace;
     container.appendChild(renderer.domElement);
 
+    if (KG.assets && KG.assets.loadCompressed) {
+      try { await KG.assets.loadCompressed(renderer); } catch (err) { console.warn('Compressed models skipped.', err); }
+    }
+
     scene = new T.Scene();
-    scene.background = new T.Color(0x1a1d17);
-    scene.fog = new T.Fog(0x1a1d17, 20, 40);
+    scene.background = new T.Color(0x14110d);
+    scene.fog = new T.Fog(0x14110d, 24, 48);
 
     const pmrem = new T.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new T.RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.3;
+    if (KG.assets && KG.assets.hdri) {
+      KG.assets.hdri.mapping = T.EquirectangularReflectionMapping;
+      scene.environment = pmrem.fromEquirectangular(KG.assets.hdri).texture;
+      scene.environmentIntensity = isMobile ? 0.72 : 0.9;
+    } else {
+      scene.environment = pmrem.fromScene(new T.RoomEnvironment(), 0.04).texture;
+      scene.environmentIntensity = 0.3;
+    }
+    pmrem.dispose();
 
-    camera = new T.PerspectiveCamera(OVERVIEW.fov, container.clientWidth / container.clientHeight, 0.03, 60);
+    camera = new T.PerspectiveCamera(OVERVIEW.fov, container.clientWidth / container.clientHeight, 0.03, 70);
     camera.position.copy(OVERVIEW.pos);
 
     controls = new T.OrbitControls(camera, renderer.domElement);
@@ -93,6 +110,7 @@
     buildBackWall();
     buildTables();
     buildLights();
+    if (KG.kitchen) KG.kitchen.build({ scene, obstacles, isMobile, softDot });
 
     bindInput(container);
     window.addEventListener('resize', () => onResize(container));
@@ -149,19 +167,56 @@
     new T.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
   const M = {};
+  function pbr(maps, fallback, extra = {}) {
+    const A = KG.assets && KG.assets.maps;
+    if (A && A[maps.diff]) {
+      return new T.MeshStandardMaterial({
+        map: A[maps.diff],
+        normalMap: A[maps.nor] || null,
+        roughnessMap: A[maps.rough] || null,
+        roughness: extra.roughness ?? 1,
+        metalness: extra.metalness ?? 0,
+        color: extra.color ?? 0xffffff,
+        ...extra.more,
+      });
+    }
+    return fallback();
+  }
+
   function materials() {
     const Tx = KG.textures;
-    M.walnut = std(0xffffff, 0.42, 0, { map: Tx.walnut() });
-    M.darkWood = std(0x3a2418, 0.6);
+    M.walnut = pbr(
+      { diff: 'woodDiff', nor: 'woodNor', rough: 'woodRough' },
+      () => std(0xffffff, 0.42, 0, { map: Tx.walnut() }),
+      { roughness: 0.58 }
+    );
+    M.darkWood = pbr(
+      { diff: 'darkDiff', nor: 'darkNor', rough: 'darkRough' },
+      () => std(0x3a2418, 0.6),
+      { roughness: 0.62, color: 0x8a6a52 }
+    );
     M.crate = std(0xffffff, 0.85, 0, { map: Tx.crateWood() });
-    M.blackMetal = std(0x1c1c1e, 0.35, 0.85);
+    M.blackMetal = std(0x1c1c1e, 0.32, 0.9);
     M.brass = std(0xc79a4b, 0.28, 1);
-    M.chrome = std(0xdddddd, 0.15, 1);
-    M.ceramic = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.16, clearcoat: 0.8, side: T.DoubleSide });
+    M.chrome = std(0xdddddd, 0.12, 1);
+    M.ceramic = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.14, clearcoat: 0.9, clearcoatRoughness: 0.12, side: T.DoubleSide });
     M.leaf = std(0x2f6b34, 0.55, 0, { side: T.DoubleSide });
     M.leafDark = std(0x1f4f26, 0.55, 0, { side: T.DoubleSide });
-    M.velvet = std(0xffffff, 0.95, 0, { map: Tx.velvet() });
-    M.leather = std(0xffffff, 0.42, 0, { map: Tx.leather() });
+    M.velvet = pbr(
+      { diff: 'velvetDiff', nor: 'velvetNor', rough: 'velvetRough' },
+      () => std(0xffffff, 0.95, 0, { map: Tx.velvet() }),
+      { roughness: 0.92, color: 0xc41838 }
+    );
+    M.leather = pbr(
+      { diff: 'leatherDiff', nor: 'leatherNor', rough: 'leatherRough' },
+      () => std(0xffffff, 0.42, 0, { map: Tx.leather() }),
+      { roughness: 0.48, color: 0x2a2420 }
+    );
+    M.marble = pbr(
+      { diff: 'marbleDiff', nor: 'marbleNor', rough: 'marbleRough' },
+      () => std(0xffffff, 0.18, 0, { map: Tx.marble() }),
+      { roughness: 0.22, metalness: 0.04 }
+    );
     M.grassWall = std(0xffffff, 1, 0, { map: Tx.grass([70, 125, 40], 23, [5, 1.4]) });
     // The ceiling faces down, so the hemisphere light barely reaches it; a little
     // self-illumination from its own texture keeps the grass reading as green.
@@ -172,26 +227,27 @@
     M.greyBoards = std(0xffffff, 0.85, 0, { map: Tx.greyBoards() });
     M.stone = std(0xffffff, 0.8, 0, { map: Tx.stonePanel() });
     M.gold = std(0xd4a640, 0.3, 1);
-    M.glassClear = new T.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, roughness: 0.05 });
+    M.glassClear = new T.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, roughness: 0.04, transmission: isMobile ? 0 : 0.55, thickness: 0.01 });
   }
 
   // ---------------------------------------------------------------------------
   // Room shell
   // ---------------------------------------------------------------------------
   function buildRoom() {
-    const floor = new T.Mesh(new T.PlaneGeometry(W, D), std(0xffffff, 0.18, 0, { map: KG.textures.marble() }));
+    const floor = new T.Mesh(new T.PlaneGeometry(W, HALL), M.marble);
     floor.rotation.x = -Math.PI / 2;
+    floor.position.z = KD / 2;
     floor.receiveShadow = true;
     scene.add(floor);
 
     // artificial-grass ceiling
-    const ceiling = new T.Mesh(new T.PlaneGeometry(W, D), M.grassCeil);
+    const ceiling = new T.Mesh(new T.PlaneGeometry(W, HALL), M.grassCeil);
     ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.y = H;
+    ceiling.position.set(0, H, KD / 2);
     scene.add(ceiling);
 
     // Right wall: grass with stepped grey textured panels and wall fans
-    scene.add(plane(D, H, M.grassWall, W / 2, H / 2, 0, -Math.PI / 2));
+    scene.add(plane(HALL, H, M.grassWall, W / 2, H / 2, KD / 2, -Math.PI / 2));
     [[-7.5, 1.75, 5], [-1.5, 2.05, 4.5], [4.2, 1.75, 5]].forEach(([z, y, len]) => {
       scene.add(box(0.05, 0.38, len, M.stone, W / 2 - 0.03, y, z, { cast: false }));
       scene.add(box(0.05, 0.38, len * 0.7, M.stone, W / 2 - 0.03, y + 0.45, z + len * 0.1, { cast: false }));
@@ -199,7 +255,7 @@
     [-3.6, 2.6, 7.4].forEach((z) => wallFan(W / 2 - 0.15, 2.75, z, -Math.PI / 2));
 
     // Left wall: grey wooden boards with vertical-garden panels (green / orange / green)
-    scene.add(plane(D, H, M.greyBoards, -W / 2, H / 2, 0, Math.PI / 2));
+    scene.add(plane(HALL, H, M.greyBoards, -W / 2, H / 2, KD / 2, Math.PI / 2));
     [-8.4, -0.9, 6.2].forEach((z) => {
       const x = -W / 2 + 0.06;
       scene.add(box(0.1, 0.65, 1.8, M.grassPanel, x, 2.75, z, { cast: false }));
@@ -209,8 +265,8 @@
     wallFan(-W / 2 + 0.15, 2.75, -4.6, Math.PI / 2);
 
     // skirting
-    scene.add(box(0.03, 0.1, D, M.darkWood, W / 2 - 0.015, 0.05, 0, { cast: false }));
-    scene.add(box(0.03, 0.1, D, M.darkWood, -W / 2 + 0.015, 0.05, 0, { cast: false }));
+    scene.add(box(0.03, 0.1, HALL, M.darkWood, W / 2 - 0.015, 0.05, KD / 2, { cast: false }));
+    scene.add(box(0.03, 0.1, HALL, M.darkWood, -W / 2 + 0.015, 0.05, KD / 2, { cast: false }));
 
     buildCornerOcclusion();
   }
@@ -252,10 +308,10 @@
     const e = 0.006, P = Math.PI, h = P / 2;
     // [length, wall position/rotation, floor & ceiling edge position, in-plane spin for floor / ceiling]
     [
-      [D, [W / 2 - e, 0, 0], -h, [W / 2 - s / 2, 0], h, h],
-      [D, [-W / 2 + e, 0, 0], h, [-W / 2 + s / 2, 0], -h, -h],
-      [W, [0, 0, -D / 2 + e], 0, [0, -D / 2 + s / 2], P, 0],
-      [W, [0, 0, D / 2 - e], P, [0, D / 2 - s / 2], 0, P],
+      [HALL, [W / 2 - e, 0, KD / 2], -h, [W / 2 - s / 2, KD / 2], h, h],
+      [HALL, [-W / 2 + e, 0, KD / 2], h, [-W / 2 + s / 2, KD / 2], -h, -h],
+      [W, [0, 0, Z_FRONT + e], 0, [0, Z_FRONT + s / 2], P, 0],
+      [W, [0, 0, Z_BACK - e], P, [0, Z_BACK - s / 2], 0, P],
     ].forEach(([len, [wx, , wz], ry, [fx, fz], floorSpin, ceilSpin]) => {
       strip(len, 0.5, [wx, s / 2, wz], [0, ry, 0]);             // wall, at the floor
       strip(len, 0.55, [wx, H - s / 2, wz], [0, ry, P]);        // wall, at the ceiling
@@ -390,13 +446,35 @@
   // ---------------------------------------------------------------------------
   function buildBackWall() {
     const z = D / 2;
-    scene.add(plane(W, H, M.greyBoards, 0, H / 2, z, Math.PI));
+    // Side walls of the partition; the centre is an open arch into the kitchen.
+    const side = (W - 2.5) / 2;
+    scene.add(plane(side, H, M.greyBoards, -(1.25 + side / 2), H / 2, z, Math.PI));
+    scene.add(plane(side, H, M.greyBoards, 1.25 + side / 2, H / 2, z, Math.PI));
+    scene.add(box(2.5, H - 2.55, 0.12, M.greyBoards, 0, 2.55 + (H - 2.55) / 2, z, { cast: false }));
+    // glass cheeks so the kitchen is visible from the hall, with a walk-through arch
+    const glass = new T.MeshStandardMaterial({ color: 0xdfeaf2, transparent: true, opacity: 0.16, roughness: 0.08, metalness: 0.1 });
+    [-1, 1].forEach((s) => {
+      const pane = new T.Mesh(new T.PlaneGeometry(1.15, 2.15), glass);
+      pane.position.set(s * 1.85, 1.2, z);
+      scene.add(pane);
+      scene.add(box(0.06, 2.2, 0.08, M.darkWood, s * 1.25, 1.15, z, { cast: false }));
+    });
+    scene.add(box(2.7, 0.1, 0.1, M.darkWood, 0, 2.55, z, { cast: false }));
+    obstacles.push({ x: -2.9, z, hx: 1.7, hz: 0.16 }, { x: 2.9, z, hx: 1.7, hz: 0.16 });
+    const archLabel = new T.Mesh(
+      new T.PlaneGeometry(1.6, 0.28),
+      new T.MeshBasicMaterial({ map: KG.textures.litSign('OPEN KITCHEN', ''), transparent: true, toneMapped: false })
+    );
+    archLabel.position.set(0, 2.85, z - 0.08);
+    archLabel.rotation.y = Math.PI;
+    scene.add(archLabel);
+
     const murals = [
-      ['assets/photos/wall-elephants.png', -2.05, 590 / 327, ['#6b5a45', '#a89a85', '#4a3c2e', '#c9b48f']],
-      ['assets/photos/wall-buddha.png', 2.05, 626 / 336, ['#7a6248', '#b89c78', '#5a4632', '#d8c4a0']],
+      ['assets/photos/wall-elephants.png', -3.2, 590 / 327, ['#6b5a45', '#a89a85', '#4a3c2e', '#c9b48f']],
+      ['assets/photos/wall-buddha.png', 3.2, 626 / 336, ['#7a6248', '#b89c78', '#5a4632', '#d8c4a0']],
     ];
     murals.forEach(([url, x, aspect, palette], i) => {
-      const h = 2.05, w = Math.min(3.9, h * aspect);
+      const h = 1.45, w = Math.min(1.7, h * aspect);
       const map = canUsePhotos ? KG.textures.photo(url) : KG.textures.art(90 + i, palette);
       const m = plane(w, h, std(0xffffff, 0.85, 0, { map }), x, 1.75, z - 0.03, Math.PI);
       scene.add(m);
@@ -437,11 +515,17 @@
 
   function plantPot(x, z, scale = 1) {
     const g = new T.Group();
-    g.add(cyl(0.24, 0.18, 0.5, std(0x2b2b2b, 0.6), 0, 0.25, 0));
-    g.add(leafCluster(22, 1.1, 0.3));
+    const real = KG.assets && KG.assets.clone('plant');
+    if (real) {
+      real.scale.setScalar(1.55 * scale);
+      real.rotation.y = (x + z) * 0.7;
+      g.add(real);
+    } else {
+      g.add(cyl(0.24, 0.18, 0.5, std(0x2b2b2b, 0.6), 0, 0.25, 0));
+      g.add(leafCluster(22, 1.1, 0.3));
+    }
     g.add(contactShadow(0.95, 0.95, 0.5));
     g.position.set(x, 0, z);
-    g.scale.setScalar(scale);
     scene.add(g);
     obstacles.push({ x, z, hx: 0.3 * scale, hz: 0.3 * scale });
   }
@@ -454,8 +538,20 @@
     g.add(box(w - 0.06, 0.02, d - 0.06, std(0x2a1c12, 1), 0, 0.95, 0, { cast: false }));
     const n = Math.max(1, Math.round(w / 0.55));
     for (let i = 0; i < n; i++) {
-      const c = leafCluster(12, 0.6, 0.16, 0.8);
-      c.position.set(-w / 2 + (i + 0.5) * (w / n), 0.95, 0);
+      let c;
+      if (KG.assets && KG.assets.models.plant && (!isMobile || i === 0)) {
+        c = KG.assets.clone('plant');
+        c.traverse((o) => {
+          if (o.isMesh && /pot|dirt/i.test(o.name)) o.visible = false;
+        });
+        c.scale.setScalar(1.05);
+        c.position.y = 0.58;
+        c.rotation.y = i * 1.3;
+      } else {
+        c = leafCluster(12, 0.6, 0.16, 0.8);
+        c.position.y = 0.95;
+      }
+      c.position.x = -w / 2 + (i + 0.5) * (w / n);
       g.add(c);
     }
     g.position.set(x, 0, z);
@@ -480,6 +576,29 @@
     } else {
       g.add(box(w - 0.04, 0.6, 0.06, up, 0, 0.82, 0.18));
     }
+    return g;
+  }
+
+  /** Real chair models when they loaded; otherwise the original benches. */
+  function seating(style) {
+    const key = style === 'velvet' ? 'velvetChair' : 'leatherChair';
+    const proto = KG.assets && KG.assets.models[key];
+    if (!proto) return bench(style);
+    const g = new T.Group();
+    [-0.27, 0.27].forEach((x, i) => {
+      const chair = proto.clone(true);
+      chair.position.set(x, 0, 0);
+      chair.rotation.y = style === 'leather' ? Math.PI : 0;
+      if (style === 'leather') {
+        chair.traverse((o) => {
+          if (!o.isMesh) return;
+          o.material = o.material.clone();
+          o.material.color = new T.Color(0x3a322c);
+        });
+      }
+      chair.rotation.y += (i ? 0.04 : -0.04);
+      g.add(chair);
+    });
     return g;
   }
 
@@ -523,10 +642,10 @@
       g.add(box(0.42, TABLE_H - 0.05, 0.42, M.darkWood, 0, (TABLE_H - 0.05) / 2, 0));
 
       // guest bench on +z (faces -z towards the entrance), second bench opposite
-      const near = bench(style);
+      const near = seating(style);
       near.position.z = 0.72;
       g.add(near);
-      const far = bench(style);
+      const far = seating(style);
       far.position.z = -0.72;
       far.rotation.y = Math.PI;
       g.add(far);
@@ -622,26 +741,31 @@
   // Lighting
   // ---------------------------------------------------------------------------
   function buildLights() {
-    scene.add(new T.HemisphereLight(0xf4f1e6, 0x3a3428, 0.9));
+    scene.add(new T.HemisphereLight(0xffe6c8, 0x2a2118, 0.42));
 
     // One room-wide shadow caster (soft daylight from the entrance side).
     // A single shadow map keeps this fast on phones.
-    const sun = new T.DirectionalLight(0xfff3df, 1.3);
-    sun.position.set(-2, 9, -9);
-    sun.target.position.set(0, 0, 1);
+    const sun = new T.DirectionalLight(0xffe2c0, 1.05);
+    sun.position.set(-2.4, 8.5, -10);
+    sun.target.position.set(0, 0.4, 1);
     sun.castShadow = true;
     sun.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
-    Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 13, bottom: -13, near: 1, far: 30 });
+    Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 20, bottom: -14, near: 1, far: 42 });
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
-    sun.shadow.radius = 3;
+    sun.shadow.radius = 4;
     scene.add(sun, sun.target);
 
     // Daylight spilling in through the glass entrance
-    const door = new T.SpotLight(0xfff1dc, 40, 14, 0.8, 0.9, 1.4);
+    const door = new T.SpotLight(0xfff1dc, 28, 14, 0.78, 0.92, 1.35);
     door.position.set(0.2, 2.6, -D / 2 + 0.3);
     door.target.position.set(0, 0, -4);
     scene.add(door, door.target);
+
+    // Warm bounce from the back of the hall so the kitchen arch stays readable.
+    const bounce = new T.PointLight(0xffc48a, isMobile ? 0.7 : 1.05, 12, 1.8);
+    bounce.position.set(0, 2.4, 6.5);
+    scene.add(bounce);
   }
 
   // ---------------------------------------------------------------------------
@@ -783,6 +907,8 @@
     const t = tables.find((tb) => tb.id === id);
     if (!t || t.occupied) return;
     if (!seated) preSeatPose = { pos: camera.position.clone(), target: currentTarget(), fov: camera.fov, mode };
+    if (visit) { visit = null; cb.onKitchen && cb.onKitchen(false); }
+    focusPose = null;
     setHover(null);
     seated = t;
     const plateWorld = t.slot.getWorldPosition(new T.Vector3());
@@ -816,6 +942,8 @@
 
   S.setMode = function (m) {
     if (seated || tween || m === mode) return mode;
+    visit = null;
+    focusPose = null;
     mode = m;
     if (m === 'walk') {
       // step in through the entrance, looking down the hall
@@ -835,6 +963,8 @@
   /** Cinematic dolly from high at the back of the hall down to the overview. */
   S.intro = function () {
     if (seated) return;
+    visit = null;
+    focusPose = null;
     mode = 'orbit';
     camera.position.set(0, 3.25, 10.6);
     camera.fov = 68;
@@ -852,6 +982,93 @@
   S.resume = () => {
     clock.getDelta();
     renderer.setAnimationLoop(loop);
+  };
+
+  function savePose() {
+    return { pos: camera.position.clone(), target: currentTarget(), fov: camera.fov, mode };
+  }
+
+  function restorePose(pose, done) {
+    tweenCamera(pose.pos.clone(), pose.target.clone(), pose.fov, 1.45, () => {
+      mode = pose.mode;
+      if (mode === 'walk') {
+        syncWalkFromCamera();
+        controls.enabled = false;
+      } else {
+        controls.enabled = true;
+        applyOverviewLimits();
+      }
+      done && done();
+    });
+  }
+
+  /** Glide into the open kitchen. Stands the guest up first if they are seated. */
+  S.visitKitchen = function () {
+    if (tween) {
+      const prev = tween.done;
+      tween.done = () => { prev && prev(); S.visitKitchen(); };
+      return;
+    }
+    const go = () => {
+      if (!visit) visit = savePose();
+      focusPose = null;
+      mode = 'orbit';
+      const eye = isMobile ? new T.Vector3(0.02, 2.2, D / 2 + 0.35) : new T.Vector3(0.05, 1.95, D / 2 + 0.55);
+      tweenCamera(eye, new T.Vector3(0, 1.15, D / 2 + 5.2), isMobile ? 84 : 64, 1.7, () => {
+        controls.enabled = true;
+        applyOverviewLimits();
+        controls.maxDistance = 6;
+        cb.onKitchen && cb.onKitchen(true);
+      });
+    };
+    if (seated) {
+      const pose = preSeatPose;
+      seated = null;
+      cb.onStood && cb.onStood();
+      tweenCamera((pose || OVERVIEW).pos.clone(), (pose || OVERVIEW).target.clone(), (pose || OVERVIEW).fov, 0.9, go);
+    } else go();
+  };
+
+  S.backToDining = function () {
+    if (!visit) return;
+    if (tween) {
+      const prev = tween.done;
+      tween.done = () => { prev && prev(); S.backToDining(); };
+      return;
+    }
+    const pose = visit;
+    visit = null;
+    restorePose(pose, () => cb.onKitchen && cb.onKitchen(false));
+  };
+
+  S.inKitchen = () => !!visit;
+
+  /** Lean the camera toward a seated diner, then restore on releaseFocus(). */
+  S.focusGuest = function (x, z) {
+    if (tween || seated) return;
+    if (!focusPose) focusPose = savePose();
+    // Stand in the aisle and look across at the guest, so booths and planters stay out of the shot.
+    const side = x < 0 ? 1 : -1;
+    const eye = new T.Vector3(x + side * (isMobile ? 2.05 : 1.7), 1.62, z + 0.2);
+    // Aim a little low on phones so the guest stays in the strip above the chat sheet.
+    tweenCamera(eye, new T.Vector3(x, isMobile ? 1.02 : 1.22, z), isMobile ? 58 : 48, 1.1, () => {
+      controls.enabled = true;
+      controls.enablePan = false;
+      controls.minDistance = 0.8;
+      controls.maxDistance = 3.2;
+    });
+  };
+
+  S.releaseFocus = function () {
+    if (!focusPose) return;
+    if (tween) {
+      const prev = tween.done;
+      tween.done = () => { prev && prev(); S.releaseFocus(); };
+      return;
+    }
+    const pose = focusPose;
+    focusPose = null;
+    restorePose(pose);
   };
 
   S.getMode = () => mode;
@@ -894,7 +1111,7 @@
     const p = camera.position;
     const R = 0.25;
     p.x = Math.max(-W / 2 + 0.4, Math.min(W / 2 - 0.4, p.x));
-    p.z = Math.max(-D / 2 + 0.5, Math.min(D / 2 - 0.5, p.z));
+    p.z = Math.max(Z_FRONT + 0.5, Math.min(Z_BACK - 0.55, p.z));
     obstacles.forEach((o) => {
       const dx = p.x - o.x, dz = p.z - o.z;
       const ox = o.hx + R - Math.abs(dx), oz = o.hz + R - Math.abs(dz);
@@ -914,11 +1131,11 @@
     if (mode !== 'orbit' || seated || tween) return;
     const p = camera.position;
     p.x = Math.max(-W / 2 + 0.3, Math.min(W / 2 - 0.3, p.x));
-    p.z = Math.max(-D / 2 + 0.3, Math.min(D / 2 - 0.3, p.z));
+    p.z = Math.max(Z_FRONT + 0.3, Math.min(Z_BACK - 0.4, p.z));
     p.y = Math.max(0.6, Math.min(H - 0.2, p.y));
     const tg = controls.target;
     tg.x = Math.max(-3.5, Math.min(3.5, tg.x));
-    tg.z = Math.max(-9.5, Math.min(9.5, tg.z));
+    tg.z = Math.max(-9.5, Math.min(Z_BACK - 1.2, tg.z));
     tg.y = Math.max(0.3, Math.min(2, tg.y));
   }
 
@@ -942,6 +1159,8 @@
 
   S.onUpdate = (fn) => updaters.push(fn);
   S.getCamera = () => camera;
+  S.isMobile = () => isMobile;
+  S.softDot = () => softDot;
   S.getWalkDistance = () => walkDistance;
   S.getTables = () => tables.map((t) => ({ id: t.id, center: t.center.clone(), occupied: !!t.occupied, seats: t.seats, style: t.style }));
 

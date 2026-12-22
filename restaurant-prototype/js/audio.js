@@ -341,6 +341,30 @@
 
   A.isPlaying = () => playing;
 
+  /** Soft sizzle / flame bed that rises when the camera is near the kitchen. level 0..1 */
+  let kitchenGain, kitchenSrc;
+  A.kitchen = function (level) {
+    if (!playing || fileAudio) {
+      if (kitchenGain && ctx) kitchenGain.gain.setTargetAtTime(0, ctx.currentTime, 0.2);
+      return;
+    }
+    if (!ctx) return;
+    if (!kitchenGain) {
+      kitchenGain = ctx.createGain();
+      kitchenGain.gain.value = 0;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1800;
+      filter.Q.value = 0.7;
+      kitchenSrc = ctx.createBufferSource();
+      kitchenSrc.buffer = noiseBuf;
+      kitchenSrc.loop = true;
+      kitchenSrc.connect(filter).connect(kitchenGain).connect(master);
+      kitchenSrc.start();
+    }
+    kitchenGain.gain.setTargetAtTime(Math.max(0, Math.min(1, level)) * 0.08, ctx.currentTime, 0.25);
+  };
+
   /** Bright little arpeggio for quest completions / level-ups (only when sound is on). */
   A.chime = function (big) {
     if (!ctx || !playing || fileAudio) return;
