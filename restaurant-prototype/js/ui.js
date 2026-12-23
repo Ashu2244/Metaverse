@@ -52,11 +52,15 @@
       if (text) { input.value = ''; send(text); }
     });
     $('#wa-btn').addEventListener('click', sendWhatsApp);
+    $('#zomato-btn').addEventListener('click', () => openPartner('zomato', 'zomatoClicks'));
+    $('#swiggy-btn').addEventListener('click', () => openPartner('swiggy', 'swiggyClicks'));
+    $('#dineout-btn').addEventListener('click', () => openPartner('dineout', 'dineoutClicks'));
     $('#bk-minus').addEventListener('click', () => setGuests(guests() - 1));
     $('#bk-plus').addEventListener('click', () => setGuests(guests() + 1));
     $('#bk-date').min = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
     bindLife();
+    bindEngage();
     KG.waiter.init({
       addToCart: (id, q) => { KG.cart.add(id, q); bumpCart(); },
       removeFromCart: (id) => KG.cart.remove(id),
@@ -91,6 +95,7 @@
     $('#seat-title').textContent = `Table ${id}`;
     $('#seat-sub').textContent = tableLabel(id);
     $('#seat-bar').hidden = false;
+    closeExplore();
     renderCart();
     if (state.pendingDish) {
       const d = state.pendingDish;
@@ -120,6 +125,8 @@
     KG.scene.showDish(id);
     state.onPlate = id;
     renderMenuQty();
+    KG.engage && KG.engage.track('dishViews');
+    noteStep('dish', 'Dish previewed in 3D');
   };
 
   const isFree = (id) => { const t = KG.scene.getTables().find((tb) => tb.id === id); return t && !t.occupied; };
@@ -179,6 +186,7 @@
   }
 
   U.openMenu = function () {
+    closeExplore();
     if (mobile()) { closeChat(); closeCart(); }
     $('#menu-panel').hidden = false;
     collapseMenu(false);
@@ -246,6 +254,7 @@
   const setGuests = (n) => ($('#bk-guests').textContent = Math.max(1, Math.min(20, n)));
 
   U.openCart = function ({ booking = false } = {}) {
+    closeExplore();
     if (mobile()) { closeChat(); closeMenu(); }
     else closeChat();
     renderCart();
@@ -285,8 +294,16 @@
     }
     const t = state.seated || state.lastTable;
     const url = KG.cart.whatsappUrl({ table: t ? { id: t, label: tableLabel(t) } : null, booking });
+    KG.engage && KG.engage.track('whatsappClicks');
     window.open(url, '_blank', 'noopener');
     KG.people && KG.people.waiter && KG.people.waiter.say('Thank you! 🙏 The restaurant will confirm on WhatsApp.', 4);
+  }
+
+  function openPartner(kind, trackKey) {
+    const url = KG.engage && KG.engage.partnerUrl(kind);
+    if (!url) return;
+    KG.engage.track(trackKey);
+    window.open(url, '_blank', 'noopener');
   }
 
   function bumpCart() {
@@ -300,6 +317,7 @@
   // Waiter chat
   // ---------------------------------------------------------------------------
   U.openChat = function () {
+    closeExplore();
     if (mobile()) { closeMenu(); closeCart(); }
     else closeCart();
     const p = $('#chat-panel');
@@ -376,10 +394,10 @@
   // Misc
   // ---------------------------------------------------------------------------
   let toastTimer;
-  function toast(text) {
+  function toast(text, withCart = true) {
     const t = $('#toast');
-    t.innerHTML = `${esc(text)} <button type="button">View</button>`;
-    t.querySelector('button').onclick = () => U.openCart();
+    t.innerHTML = withCart ? `${esc(text)} <button type="button">View</button>` : esc(text);
+    if (withCart) t.querySelector('button').onclick = () => U.openCart();
     t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
@@ -393,10 +411,13 @@
   }
 
   U.closeTop = function () {
+    if (isOpen('#reward-modal')) return closeReward(), true;
+    if (isOpen('#stats-modal')) return closeStats(), true;
     if (isOpen('#cart-drawer')) return closeCart(), true;
     if (isOpen('#diner-panel')) return closeDiner(), true;
     if (isOpen('#chat-panel')) return closeChat(), true;
     if (isOpen('#menu-panel')) return closeMenu(), true;
+    if (!$('#explore-card').hidden) return closeExplore(), true;
     return false;
   };
 
@@ -405,6 +426,9 @@
     closeChat();
     closeMenu();
     closeDiner();
+    closeReward();
+    closeStats();
+    closeExplore();
     $('#table-tip').hidden = true;
     $('#chef-bubble').hidden = true;
   };
@@ -495,6 +519,8 @@
     $('#back-dining').hidden = !on;
     $('#kitchen-btn').classList.toggle('on', on);
     document.body.classList.toggle('in-kitchen', on);
+    closeExplore();
+    if (on) noteStep('kitchen', 'Live kitchen visited');
   };
 
   function placeGuestMarks() {
@@ -529,6 +555,7 @@
     if (!g) return;
     dinerId = id;
     closeChat();
+    closeExplore();
     $('#diner-name').textContent = g.name;
     $('#diner-blurb').textContent = g.blurb;
     $('#diner-log').innerHTML = '';
@@ -543,6 +570,7 @@
       chips.appendChild(b);
     });
     $('#diner-panel').hidden = false;
+    noteStep('guest', 'Talked to ' + g.name);
     const tables = KG.scene.getTables();
     const t = tables.find((tb) => tb.id === g.table);
     if (t) KG.scene.focusGuest(t.center.x, t.center.z + (g.side === 'back' ? -0.8 : 0.8));
@@ -566,5 +594,122 @@
     $('#diner-panel').hidden = true;
     dinerId = null;
     KG.scene.releaseFocus();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Explorer challenge, partner stats, reward unlock
+  // ---------------------------------------------------------------------------
+  const STEP_COPY = {
+    kitchen: 'Visit the Live Kitchen',
+    guest: 'Talk to a seated guest',
+    dish: 'Preview a dish in 3D',
+  };
+
+  function bindEngage() {
+    renderExplore();
+    KG.engage && KG.engage.onChange(renderExplore);
+    $('#explore-btn').addEventListener('click', () => {
+      const open = $('#explore-card').hidden;
+      $('#explore-card').hidden = !open;
+      $('#explore-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    $('#stats-close').addEventListener('click', closeStats);
+    $('#stats-scrim').addEventListener('click', closeStats);
+    $('#reward-close').addEventListener('click', closeReward);
+    $('#reward-scrim').addEventListener('click', closeReward);
+    $('#reward-copy').addEventListener('click', copyReward);
+    if (new URLSearchParams(location.search).get('stats') === '1') openStats();
+  }
+
+  function renderExplore() {
+    if (!KG.engage) return;
+    const snap = KG.engage.snapshot();
+    $('#explore-label').textContent = `${snap.done}/3 Rewards`;
+    $('#explore-coins').textContent = `${snap.coins} Foodie Coins`;
+    $('#explore-btn').classList.toggle('done', snap.done === 3);
+    $('#explore-steps').innerHTML = KG.engage.steps().map((id) =>
+      `<li class="${snap[id] ? 'done' : ''}"><span>${snap[id] ? '✓' : '○'}</span>${STEP_COPY[id]}</li>`
+    ).join('');
+  }
+
+  function closeExplore() {
+    $('#explore-card').hidden = true;
+    $('#explore-btn').setAttribute('aria-expanded', 'false');
+  }
+
+  function noteStep(step, label) {
+    if (!KG.engage) return;
+    const result = KG.engage.complete(step);
+    if (!result.fresh) return;
+    const coins = (KG.config.reward && KG.config.reward.coinsPerStep) || 25;
+    toast(`${label} · +${coins} Foodie Coins`, false);
+    if (result.justFinished) setTimeout(openReward, 700);
+  }
+
+  function openStats() {
+    const snap = KG.engage.snapshot();
+    const rows = [
+      ['3D visits', snap.visits],
+      ['Dish views', snap.dishViews],
+      ['Zomato clicks', snap.zomatoClicks],
+      ['Swiggy clicks', snap.swiggyClicks],
+      ['Dineout clicks', snap.dineoutClicks],
+      ['WhatsApp clicks', snap.whatsappClicks],
+      ['Challenge', `${snap.done}/3 · ${snap.coins} coins`],
+    ];
+    $('#stats-list').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+    $('#stats-modal').hidden = false;
+    $('#stats-scrim').hidden = false;
+  }
+
+  function closeStats() {
+    $('#stats-modal').hidden = true;
+    $('#stats-scrim').hidden = true;
+  }
+
+  function openReward() {
+    const reward = KG.config.reward || {};
+    $('#reward-code').textContent = reward.code || 'KG3D-10OFF';
+    $('#reward-detail').textContent = `${reward.title || '10% Off or Free Cold Coffee'} — ${reward.detail || 'Demo reward for dine-in.'}`;
+    $('#reward-modal').hidden = false;
+    $('#reward-scrim').hidden = false;
+    KG.engage.markRewardSeen();
+  }
+
+  function closeReward() {
+    $('#reward-modal').hidden = true;
+    $('#reward-scrim').hidden = true;
+  }
+
+  async function copyReward() {
+    const code = $('#reward-code').textContent;
+    const markCopied = () => {
+      $('#reward-copy').textContent = 'Copied';
+      setTimeout(() => { $('#reward-copy').textContent = 'Copy code'; }, 1600);
+    };
+    try {
+      await navigator.clipboard.writeText(code);
+      markCopied();
+      return;
+    } catch (e) { /* fall through to a selectable fallback */ }
+    const ta = document.createElement('textarea');
+    ta.value = code;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+    ta.remove();
+    if (ok) markCopied();
+    else {
+      const range = document.createRange();
+      range.selectNodeContents($('#reward-code'));
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      toast('Copy this code: ' + code, false);
+    }
   }
 })();

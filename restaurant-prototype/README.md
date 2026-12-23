@@ -13,11 +13,13 @@ Live: https://table3d-five.vercel.app (Vercel, auto-deploys from `main`) · http
 - **Tables:** free tables glow faintly and highlight on hover. Clicking one glides the camera into a seat; the waiter walks over. **Open Menu** shows six dishes from the real menu card; tapping a dish puts a 3D model of it on your plate, which you can drag around to see from any side. **Stand Up** returns to Look or Walk.
 - **Guests:** seated diners show a speech-bubble marker. Tap one to lean in and chat — each table has its own order and opinion.
 - **Ask Waiter:** a chat with quick replies ("Best sellers?", "Veg options?", "How spicy?", "Book this table"). Arjun answers in English or Hinglish about dishes, spice, prep time and veg options, and can put a recommended dish on your table. A mic button appears when the browser supports speech recognition, and a speaker toggle lets him read replies aloud. It understands requests like "2 paneer tikka and a cold coffee" and works offline. To use a real AI model, set `KG.config.llm.endpoint` in `js/data.js` to your own backend proxy (never put an API key in the frontend).
-- **Order / booking:** the cart drawer has quantity controls, the total in ₹ and optional booking details (date, time, guests, name, note). **Order / Book via WhatsApp** opens WhatsApp with the table number, dishes and total filled in.
+- **Order / booking:** the cart drawer has quantity controls, the total in ₹ and optional booking details (date, time, guests, name, note). **Order / Book via WhatsApp** opens WhatsApp with the table number, dishes and total filled in. **Order on Zomato**, **Order on Swiggy** and **Reserve Table (Dineout)** open the partner pages from `js/data.js`.
+- **Explore & Unlock:** a top-bar pill tracks three steps — visit the live kitchen, talk to a seated guest, and preview a dish in 3D. Each step awards 25 Foodie Coins; finishing all three unlocks the demo code `KG3D-10OFF`.
+- **Owner stats:** open the site with `?stats=1` to see local counts for visits, dish views, and Zomato / Swiggy / Dineout / WhatsApp clicks.
 
 ## Change the WhatsApp number or menu
 
-Edit `js/data.js`. `whatsappNumber` is digits only with the country code (currently the number on the restaurant's menu card, 96465 29019). Each menu item's `id` must match a 3D model builder in `js/food.js`.
+Edit `js/data.js`. `whatsappNumber` is digits only with the country code (currently the number on the restaurant's menu card, 96465 29019). `zomatoUrl`, `swiggyUrl` and `dineoutUrl` are the partner buttons in the order drawer. Each menu item's `id` must match a 3D model builder in `js/food.js`.
 
 ## Run locally
 
@@ -47,7 +49,7 @@ git push -f origin gh-pages
 | `css/styles.css` | All styles |
 | `js/main.js` | Homepage ⇄ 3D view controller, Look/Walk, sound, joystick, scene ↔ UI glue |
 | `js/ui.js` | Table tooltip, seated bar, menu panel, waiter chat, diner chat, cart drawer |
-| `js/cart.js` | Order state (saved in the browser) and the WhatsApp message |
+| `js/cart.js` | Order state, WhatsApp message, local conversion stats and explorer challenge |
 | `js/waiter.js` | The waiter's replies (built-in rules, optional LLM) |
 | `js/scene.js` | The restaurant: room, furniture, lights, seating camera, dish on the plate |
 | `js/kitchen.js` | Open kitchen, animated chefs, steam and ember particles |
@@ -56,7 +58,7 @@ git push -f origin gh-pages
 | `js/people.js` | Waiter, guest and chef avatars |
 | `js/food.js` | 3D dish models |
 | `js/audio.js` | Generated jazz, cafe ambience and kitchen sizzle |
-| `js/data.js` | Restaurant details, WhatsApp number and menu |
+| `js/data.js` | Restaurant details, WhatsApp number, partner URLs, reward code and menu |
 | `assets/photos/` | Storefront photo and the two wall murals |
 | `assets/textures/`, `assets/hdri/`, `assets/models/` | CC0 marble, wood, leather, velvet, plants, chairs and people |
 

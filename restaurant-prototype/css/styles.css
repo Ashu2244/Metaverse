@@ -992,6 +992,88 @@ body.is-seated .hint { bottom: calc(104px + var(--safe-bottom)); }
   .diner-panel { left: 0; right: 0; bottom: 0; width: auto; height: 46vh; border-radius: 22px 22px 0 0; }
 }
 
+/* explorer challenge, partner checkout, owner stats */
+.explore-wrap { position: relative; }
+.explore-pill {
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #2a1a06;
+  background: var(--gold);
+  white-space: nowrap;
+}
+.explore-pill.done { background: var(--leaf); }
+.explore-card {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 9;
+  width: min(240px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: 16px;
+}
+.explore-title { font-weight: 600; font-size: 0.86rem; }
+.explore-coins { margin: 2px 0 8px; font-size: 0.74rem; color: var(--gold); }
+.explore-steps { list-style: none; display: grid; gap: 6px; }
+.explore-steps li { display: flex; gap: 8px; font-size: 0.76rem; color: var(--muted); }
+.explore-steps li.done { color: var(--ink); }
+.explore-steps span { color: var(--gold); }
+
+.partner-row { display: grid; gap: 8px; margin-top: 10px; }
+.partner-btn {
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 14px;
+  font-weight: 600;
+  font-size: 0.86rem;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+}
+.partner-btn.zomato { color: #fff; background: #e23744; border-color: transparent; }
+.partner-btn.swiggy { color: #fff; background: #fc8019; border-color: transparent; }
+.partner-btn.dineout { color: var(--sign); border-color: rgba(246, 198, 91, 0.45); }
+
+.stats-scrim, .reward-scrim { position: fixed; z-index: 40; }
+.stats-modal, .reward-modal {
+  position: fixed;
+  z-index: 41;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(380px, calc(100vw - 28px));
+}
+.stats-list { padding: 8px 18px 18px; }
+.stats-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.stats-list dt { color: var(--muted); }
+.stats-list dd { font-weight: 600; color: var(--sign); }
+.reward-modal { padding: 22px 20px 18px; text-align: center; }
+.reward-kicker { font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
+.reward-modal h2 { margin: 6px 0 8px; font-family: 'Playfair Display', Georgia, serif; color: var(--sign); }
+.reward-modal p { color: var(--muted); font-size: 0.86rem; }
+.reward-code {
+  margin: 14px 0;
+  padding: 12px;
+  border-radius: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #2a1a06 !important;
+  background: var(--gold);
+}
+.reward-actions { display: flex; justify-content: center; gap: 8px; }
+
+@media (max-width: 720px) {
+  .explore-pill { font-size: 0.68rem; padding: 6px 8px; }
+  .partner-btn { font-size: 0.8rem; padding: 10px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

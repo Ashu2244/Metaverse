@@ -93,6 +93,7 @@
 
   function enterScene(first) {
     setSound(true);
+    KG.engage && KG.engage.track('visits');
     if (KG.scene.getSeated()) return; // came back while still sitting at a table
     setMode('orbit', true);
     KG.scene.intro();

@@ -102,3 +102,72 @@
     return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
   }
 })();
+
+/* =============================================================================
+ * Local visit / conversion stats + 3-step explorer challenge
+ * ========================================================================== */
+(function () {
+  const E = (KG.engage = {});
+  const KEY = 'kg-engage-v1';
+  const STEPS = ['kitchen', 'guest', 'dish'];
+  const blank = () => ({
+    visits: 0,
+    dishViews: 0,
+    zomatoClicks: 0,
+    swiggyClicks: 0,
+    dineoutClicks: 0,
+    whatsappClicks: 0,
+    coins: 0,
+    kitchen: false,
+    guest: false,
+    dish: false,
+    rewardSeen: false,
+  });
+
+  function load() {
+    try {
+      return { ...blank(), ...JSON.parse(localStorage.getItem(KEY) || '{}') };
+    } catch (e) {
+      return blank();
+    }
+  }
+
+  let state = load();
+  const listeners = [];
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
+    listeners.forEach((fn) => fn(E.snapshot()));
+  }
+
+  E.onChange = (fn) => listeners.push(fn);
+  E.snapshot = () => ({ ...state, done: STEPS.filter((s) => state[s]).length, total: STEPS.length });
+  E.steps = () => STEPS.slice();
+
+  E.track = function (key) {
+    if (!(key in blank()) || typeof state[key] !== 'number') return E.snapshot();
+    state[key] += 1;
+    save();
+    return E.snapshot();
+  };
+
+  /** Mark a challenge step once. Returns { fresh, justFinished, coins }. */
+  E.complete = function (step) {
+    if (!STEPS.includes(step) || state[step]) return { fresh: false, justFinished: false, snapshot: E.snapshot() };
+    state[step] = true;
+    state.coins += (KG.config.reward && KG.config.reward.coinsPerStep) || 25;
+    const justFinished = STEPS.every((s) => state[s]);
+    save();
+    return { fresh: true, justFinished, snapshot: E.snapshot() };
+  };
+
+  E.markRewardSeen = function () {
+    state.rewardSeen = true;
+    save();
+  };
+
+  E.partnerUrl = function (kind) {
+    const map = { zomato: KG.config.zomatoUrl, swiggy: KG.config.swiggyUrl, dineout: KG.config.dineoutUrl };
+    return map[kind] || '';
+  };
+})();

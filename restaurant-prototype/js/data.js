@@ -21,6 +21,22 @@ KG.config = {
   // 96465 29019 is the phone number printed on the restaurant's menu card.
   whatsappNumber: '919646529019',
 
+  // Partner pages for the order drawer. Swap these when the owner shares exact links.
+  // Zomato matches this outlet (Near Honda Agency, same phone). Swiggy has no
+  // confirmed listing yet, so that button opens a search. Dineout / table booking
+  // currently lives on the Zomato book page for this restaurant.
+  zomatoUrl: 'https://www.zomato.com/chandigarh/the-kitchen-garden-dera-bassi-zirakpur',
+  swiggyUrl: 'https://www.swiggy.com/search?query=The%20Kitchen%20Garden%20Dera%20Bassi',
+  dineoutUrl: 'https://www.zomato.com/chandigarh/the-kitchen-garden-dera-bassi-zirakpur/book',
+
+  // Demo reward unlocked after the 3-step explorer challenge.
+  reward: {
+    code: 'KG3D-10OFF',
+    title: '10% Off or Free Cold Coffee',
+    detail: 'Demo reward for dine-in. Show this code at the counter.',
+    coinsPerStep: 25,
+  },
+
   currency: '₹',
 
   // ---------------------------------------------------------------------------
