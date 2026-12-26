@@ -60,29 +60,35 @@
         setTimeout(async () => {
           const fill = $('#bar-fill');
           const status = $('#curtain-status');
-          try {
-            if (KG.assets) {
-              await KG.assets.load((p, label) => {
-                fill.style.width = Math.round(70 + p * 18) + '%';
-                if (label) status.textContent = label;
-              });
-            }
-          } catch (err) {
-            console.warn('Asset load failed, using the lighter scene.', err);
-          }
+          status.textContent = 'Opening the doors…';
+          fill.style.width = '46%';
+          // Heavy 1k textures and plant models keep loading after the room is visible.
+          const heavy = KG.assets && KG.assets.load(() => {});
           await KG.scene.init($('#stage'), sceneCallbacks());
-          KG.people.init({
-            onWaiterClick: () => KG.ui.openChat(),
-            onGuestClick: (id) => KG.ui.openDiner(id),
-          });
+          if (heavy && heavy.then) {
+            heavy.then(() => KG.scene.upgradeFromAssets && KG.scene.upgradeFromAssets())
+              .catch((err) => console.warn('Background textures skipped.', err));
+          }
           built = true;
           fill.style.width = '100%';
           status.textContent = 'Welcome in!';
-          setTimeout(() => {
-            curtain.classList.add('gone');
-            setTimeout(() => { curtain.hidden = true; curtain.classList.remove('gone'); }, 700);
-            enterScene(true);
-          }, 350);
+          curtain.classList.add('gone');
+          // Show the room before staff models and the rest of the cast finish.
+          requestAnimationFrame(() => {
+            curtain.hidden = true;
+            curtain.classList.remove('gone');
+            KG.people.init({
+              onWaiterClick: () => KG.ui.openChat(),
+              onGuestClick: (id) => KG.ui.openDiner(id),
+            });
+            if (KG.assets && KG.assets.pendingPeople) {
+              KG.assets.pendingPeople.then(() => {
+                KG.people.upgradeModels && KG.people.upgradeModels();
+                KG.kitchen.upgradeModels && KG.kitchen.upgradeModels();
+              });
+            }
+          });
+          enterScene(true);
         }, 40)
       );
     } else {

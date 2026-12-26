@@ -38,6 +38,7 @@
   const obstacles = []; // { x, z, hx, hz } rectangles for walk-mode collision
   const spinners = [];  // wall-fan blades
   const outgoing = [];  // dishes currently shrinking away
+  const coins = [];
   const updaters = [];
   let hovered = null;
   let seated = null;
@@ -76,8 +77,12 @@
     renderer.outputColorSpace = T.SRGBColorSpace;
     container.appendChild(renderer.domElement);
 
+    // Character files download beside the room build. main.js swaps them in when they arrive
+    // so the curtain does not wait on them. Textures and plants stay fully in the background.
     if (KG.assets && KG.assets.loadCompressed) {
-      try { await KG.assets.loadCompressed(renderer); } catch (err) { console.warn('Compressed models skipped.', err); }
+      KG.assets.pendingPeople = KG.assets.loadCompressed(renderer).catch((err) => {
+        console.warn('Compressed models skipped.', err);
+      });
     }
 
     scene = new T.Scene();
@@ -112,6 +117,7 @@
     buildTables();
     buildLights();
     if (KG.kitchen) KG.kitchen.build({ scene, obstacles, isMobile, softDot });
+    buildCoins();
 
     bindInput(container);
     window.addEventListener('resize', () => onResize(container));
@@ -168,20 +174,23 @@
     new T.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
   const M = {};
-  function pbr(maps, fallback, extra = {}) {
+  const richMats = [];
+  function applyRich(mat, maps, extra) {
     const A = KG.assets && KG.assets.maps;
-    if (A && A[maps.diff]) {
-      return new T.MeshStandardMaterial({
-        map: A[maps.diff],
-        normalMap: A[maps.nor] || null,
-        roughnessMap: A[maps.rough] || null,
-        roughness: extra.roughness ?? 1,
-        metalness: extra.metalness ?? 0,
-        color: extra.color ?? 0xffffff,
-        ...extra.more,
-      });
-    }
-    return fallback();
+    if (!A || !A[maps.diff] || !mat) return;
+    mat.map = A[maps.diff];
+    if (A[maps.nor]) mat.normalMap = A[maps.nor];
+    if (A[maps.rough]) mat.roughnessMap = A[maps.rough];
+    if (extra.roughness != null) mat.roughness = extra.roughness;
+    if (extra.metalness != null) mat.metalness = extra.metalness;
+    if (extra.color != null) mat.color = new T.Color(extra.color);
+    mat.needsUpdate = true;
+  }
+  function pbr(maps, fallback, extra = {}) {
+    const mat = fallback();
+    richMats.push({ mat, maps, extra });
+    applyRich(mat, maps, extra);
+    return mat;
   }
 
   function materials() {
@@ -199,8 +208,8 @@
     M.crate = std(0xffffff, 0.85, 0, { map: Tx.crateWood() });
     M.blackMetal = std(0x1c1c1e, 0.32, 0.9);
     M.brass = std(0xc79a4b, 0.28, 1);
-    M.chrome = std(0xdddddd, 0.12, 1);
-    M.ceramic = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.14, clearcoat: 0.9, clearcoatRoughness: 0.12, side: T.DoubleSide });
+    M.chrome = std(0xeeeeee, 0.08, 1, { envMapIntensity: 1.45 });
+    M.ceramic = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.08, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.3, side: T.DoubleSide });
     M.leaf = std(0x2f6b34, 0.55, 0, { side: T.DoubleSide });
     M.leafDark = std(0x1f4f26, 0.55, 0, { side: T.DoubleSide });
     M.velvet = pbr(
@@ -523,7 +532,9 @@
       g.add(real);
     } else {
       g.add(cyl(0.24, 0.18, 0.5, std(0x2b2b2b, 0.6), 0, 0.25, 0));
-      g.add(leafCluster(22, 1.1, 0.3));
+      const leaves = leafCluster(22, 1.1, 0.3);
+      leaves.userData.plantSlot = { scale, kind: 'pot' };
+      g.add(leaves);
     }
     g.add(contactShadow(0.95, 0.95, 0.5));
     g.position.set(x, 0, z);
@@ -551,6 +562,7 @@
       } else {
         c = leafCluster(12, 0.6, 0.16, 0.8);
         c.position.y = 0.95;
+        c.userData.plantSlot = { scale: 1, kind: 'box' };
       }
       c.position.x = -w / 2 + (i + 0.5) * (w / n);
       g.add(c);
@@ -1003,6 +1015,8 @@
   S.standUp = function () {
     if (!seated || tween) return;
     const pose = preSeatPose || { pos: OVERVIEW.pos, target: OVERVIEW.target, fov: OVERVIEW.fov, mode: 'orbit' };
+    if (seated.dish) seated.dish.userData.spin = false;
+    inspecting = false;
     seated = null;
     clearSheetFrame();
     tweenCamera(pose.pos.clone(), pose.target.clone(), pose.fov, 1.4, () => {
@@ -1305,6 +1319,7 @@
         if (pop.t >= 1) delete t.dish.userData.pop;
       }
       if (t.dish.userData.pop == null) t.dish.position.y = 0;
+      if (t === seated && t.dish.userData.spin) t.dish.rotation.y += dt * 0.9;
     });
     for (let i = outgoing.length - 1; i >= 0; i--) {
       const o = outgoing[i];
@@ -1339,12 +1354,13 @@
   }
 
   function stepParticles(dt) {
-    if (seated && seated.steam && Math.random() < dt * 14) {
+    const steamy = seated && seated.steam && ['paneer-tikka', 'hakka-noodles', 'kg-biryani'].includes(seated.dishId);
+    if (seated && seated.steam && Math.random() < dt * (steamy ? 26 : 10)) {
       const base = seated.slot.getWorldPosition(new T.Vector3());
       const sp = new T.Sprite(new T.SpriteMaterial({ map: softDot, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
-      sp.position.copy(base).add(new T.Vector3((Math.random() - 0.5) * 0.12, 0.05, (Math.random() - 0.5) * 0.12));
-      sp.scale.setScalar(0.04);
-      sp.userData = { v: new T.Vector3((Math.random() - 0.5) * 0.02, 0.09, 0), life: 2.2, age: 0, kind: 'steam' };
+      sp.position.copy(base).add(new T.Vector3((Math.random() - 0.5) * 0.12, 0.06, (Math.random() - 0.5) * 0.12));
+      sp.scale.setScalar(steamy ? 0.055 : 0.04);
+      sp.userData = { v: new T.Vector3((Math.random() - 0.5) * 0.02, steamy ? 0.13 : 0.09, 0), life: steamy ? 2.6 : 2.2, age: 0, kind: 'steam' };
       scene.add(sp);
       particles.push(sp);
     }
@@ -1368,6 +1384,100 @@
         particles.splice(i, 1);
       }
     }
+  }
+
+  let inspecting = false;
+  let seatedView = null;
+
+  S.toggleInspect = function () {
+    if (!seated || !seated.dish || tween) return inspecting;
+    inspecting = !inspecting;
+    const plate = seated.slot.getWorldPosition(new T.Vector3());
+    if (inspecting) {
+      seatedView = { pos: camera.position.clone(), target: currentTarget(), fov: camera.fov };
+      seated.dish.userData.spin = true;
+      tweenCamera(plate.clone().add(new T.Vector3(0.28, 0.34, 0.36)), plate.clone().add(new T.Vector3(0, 0.05, 0)), 34, 0.65, () => {
+        controls.enabled = true;
+        controls.minDistance = 0.18;
+        controls.maxDistance = 0.7;
+      });
+    } else {
+      seated.dish.userData.spin = false;
+      const back = seatedView;
+      tweenCamera(back.pos, back.target, back.fov, 0.65, () => {
+        controls.enabled = true;
+        applySeatedLimits();
+      });
+    }
+    return inspecting;
+  };
+
+  S.currentDishId = () => (seated && seated.dishId) || null;
+
+  /** Swap canvas materials and placeholder plants once the background files arrive. */
+  S.upgradeFromAssets = function () {
+    richMats.forEach(({ mat, maps, extra }) => applyRich(mat, maps, extra));
+    if (KG.assets && KG.assets.hdri && scene && renderer) {
+      const pmrem = new T.PMREMGenerator(renderer);
+      KG.assets.hdri.mapping = T.EquirectangularReflectionMapping;
+      const next = pmrem.fromEquirectangular(KG.assets.hdri).texture;
+      if (scene.environment && scene.environment.dispose) scene.environment.dispose();
+      scene.environment = next;
+      scene.environmentIntensity = isMobile ? 0.72 : 0.9;
+      pmrem.dispose();
+    }
+    if (KG.assets && KG.assets.models && KG.assets.models.plant) {
+      const pending = [];
+      scene.traverse((o) => {
+        if (o.userData && o.userData.plantSlot && !o.userData.plantSlot.done) pending.push(o);
+      });
+      pending.forEach((o) => {
+        const slot = o.userData.plantSlot;
+        const real = KG.assets.clone('plant');
+        if (!real || !o.parent) return;
+        real.scale.setScalar(slot.kind === 'pot' ? 1.55 * (slot.scale || 1) : 1.05);
+        real.position.copy(o.position);
+        real.rotation.copy(o.rotation);
+        if (slot.kind === 'box') {
+          real.traverse((n) => {
+            if (n.isMesh && /pot|dirt/i.test(n.name)) n.visible = false;
+          });
+          real.position.y = 0.58;
+        }
+        real.userData.plantSlot = { done: true };
+        o.parent.add(real);
+        o.parent.remove(o);
+      });
+    }
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  };
+
+  function buildCoins() {
+    const spots = [
+      { id: 'booth', x: -3.55, y: 0.16, z: -3.0 },
+      { id: 'entrance', x: -2.35, y: 0.2, z: -10.15 },
+      { id: 'kitchen', x: 1.85, y: 0.18, z: 13.15 },
+    ];
+    const found = (KG.engage && KG.engage.foundCoins && KG.engage.foundCoins()) || [];
+    const gold = new T.MeshStandardMaterial({ color: 0xf6c65b, metalness: 1, roughness: 0.22, emissive: 0xf6c65b, emissiveIntensity: 0.45 });
+    spots.forEach((spot) => {
+      if (found.includes(spot.id)) return;
+      const g = new T.Group();
+      g.position.set(spot.x, spot.y, spot.z);
+      g.add(new T.Mesh(new T.CylinderGeometry(0.09, 0.09, 0.025, 24), gold));
+      const glow = new T.Mesh(
+        new T.SphereGeometry(0.16, 12, 10),
+        new T.MeshBasicMaterial({ color: 0xf6c65b, transparent: true, opacity: 0.28, depthWrite: false })
+      );
+      g.add(glow);
+      g.userData.coinId = spot.id;
+      g.userData.baseY = spot.y;
+      g.userData.spin = Math.random() * 6;
+      coins.push(g);
+      S.add(g, () => {
+        if (KG.ui && KG.ui.foundCoin) KG.ui.foundCoin(spot.id, g);
+      });
+    });
   }
 
   /** Screen-space position of the seated table's menu card, for the HTML CTA. */
@@ -1401,6 +1511,12 @@
     });
     spinners.forEach((b) => (b.rotation.z += dt * 14));
     updaters.forEach((fn) => fn(dt, time));
+    coins.forEach((g) => {
+      if (!g.parent) return;
+      g.userData.spin += dt * 1.8;
+      g.rotation.y = g.userData.spin;
+      g.position.y = g.userData.baseY + Math.sin(g.userData.spin * 1.5) * 0.035;
+    });
 
     // Shadows only need refreshing a few times a second (people & dishes move slowly)
     if (++frame % 12 === 0) renderer.shadowMap.needsUpdate = true;

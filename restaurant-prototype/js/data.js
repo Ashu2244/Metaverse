@@ -74,6 +74,7 @@ KG.menu = [
     tags: ['Bestseller', 'Tandoor'],
     desc: 'Cottage cheese, peppers and onion marinated in spiced curd and charred in the tandoor. Served with mint chutney.',
     hot: true,
+    glbUrl: '',
   },
   {
     id: 'kg-pakoda',
@@ -89,6 +90,7 @@ KG.menu = [
     tags: ['House special'],
     desc: 'Our signature crispy mixed pakodas, fried golden and served hot with green chutney.',
     hot: true,
+    glbUrl: '',
   },
   {
     id: 'hakka-noodles',
@@ -103,6 +105,7 @@ KG.menu = [
     tags: ['Indo-Chinese'],
     desc: 'Wok-tossed noodles with cabbage, carrot, capsicum and spring onion in a light soy-garlic seasoning.',
     hot: true,
+    glbUrl: '',
   },
   {
     id: 'kg-biryani',
@@ -117,6 +120,7 @@ KG.menu = [
     tags: ['House special', 'Chicken'],
     desc: 'Fragrant long-grain basmati layered with spiced chicken, saffron and fried onions. Comes with raita.',
     hot: true,
+    glbUrl: '',
   },
   {
     id: 'cold-coffee',
@@ -131,6 +135,7 @@ KG.menu = [
     tags: ['Chilled'],
     desc: 'Creamy blended cold coffee topped with a scoop of vanilla ice cream.',
     hot: false,
+    glbUrl: '',
   },
   {
     id: 'kala-jamun',
@@ -146,6 +151,7 @@ KG.menu = [
     tags: ['Dessert'],
     desc: 'Dark, caramelised milk-solid dumplings soaked in warm cardamom sugar syrup.',
     hot: true,
+    glbUrl: '',
   },
 ];
 

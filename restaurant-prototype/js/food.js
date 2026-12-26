@@ -56,14 +56,17 @@
     const pts = [[0, 0], [0.07, 0], [0.09, 0.008], [0.115, 0.03], [0.128, 0.044], [0.132, 0.046]].map(
       ([x, y]) => new T.Vector2(x * scale, y * scale)
     );
-    const m = new T.MeshPhysicalMaterial({ color, roughness: 0.18, clearcoat: 0.6, side: T.DoubleSide });
+    const m = new T.MeshPhysicalMaterial({
+      color, roughness: 0.1, metalness: 0.12, clearcoat: 1, clearcoatRoughness: 0.06,
+      envMapIntensity: 1.35, side: T.DoubleSide,
+    });
     return mesh(new T.LatheGeometry(pts, 48), m);
   }
 
   /** Small steel/ceramic katori with a coloured filling. */
   function katori(x, z, fill, r = 0.026) {
     const g = new T.Group();
-    g.add(mesh(new T.CylinderGeometry(r, r * 0.78, r * 0.7, 24, 1, true), mat(0xd8d2c8, 0.25, { metalness: 0.6, side: T.DoubleSide }), { y: r * 0.35 }));
+    g.add(mesh(new T.CylinderGeometry(r, r * 0.78, r * 0.7, 24, 1, true), mat(0xd8d2c8, 0.16, { metalness: 0.92, envMapIntensity: 1.4, side: T.DoubleSide }), { y: r * 0.35 }));
     g.add(mesh(new T.CylinderGeometry(r * 0.92, r * 0.92, 0.002, 24), mat(fill, 0.3), { y: r * 0.55 }));
     g.position.set(x, 0, z);
     return g;
@@ -322,10 +325,41 @@
     'kala-jamun': kalaJamun,
   };
 
+  function fitFoodModel(root) {
+    const box = new T.Box3().setFromObject(root);
+    const size = box.getSize(new T.Vector3());
+    const max = Math.max(size.x, size.y, size.z) || 1;
+    const s = 0.22 / max;
+    root.scale.setScalar(s);
+    root.position.y -= box.min.y * s;
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      const mats = [].concat(o.material);
+      mats.forEach((m) => {
+        if (m && 'envMapIntensity' in m) m.envMapIntensity = Math.max(m.envMapIntensity || 1, 1.15);
+      });
+    });
+  }
+
   F.create = function (id) {
+    const dish = KG.menuById[id];
     const build = BUILDERS[id];
-    const g = build ? build() : new T.Group();
+    const g = new T.Group();
     g.name = 'dish:' + id;
+    const procedural = build ? build() : new T.Group();
+    g.add(procedural);
+    if (dish && dish.glbUrl && T.GLTFLoader) {
+      const loader = new T.GLTFLoader();
+      loader.load(dish.glbUrl, (gltf) => {
+        const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+        if (!model) return;
+        fitFoodModel(model);
+        g.remove(procedural);
+        g.add(model);
+      }, undefined, () => { /* keep the procedural plate */ });
+    }
     return g;
   };
 })();

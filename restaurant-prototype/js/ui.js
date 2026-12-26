@@ -95,6 +95,8 @@
     $('#seat-title').textContent = `Table ${id}`;
     $('#seat-sub').textContent = tableLabel(id);
     $('#seat-bar').hidden = false;
+    $('#inspect-btn').textContent = 'Rotate / Inspect';
+    $('#ar-btn').hidden = !(mobile() || matchMedia('(pointer:coarse)').matches);
     closeExplore();
     renderCart();
     if (state.pendingDish) {
@@ -414,6 +416,8 @@
   }
 
   U.closeTop = function () {
+    if (isOpen('#wheel-modal')) return closeWheel(), true;
+    if (isOpen('#ar-modal')) return closeAR(), true;
     if (isOpen('#reward-modal')) return closeReward(), true;
     if (isOpen('#stats-modal')) return closeStats(), true;
     if (isOpen('#cart-drawer')) return closeCart(), true;
@@ -430,6 +434,8 @@
     closeMenu();
     closeDiner();
     closeReward();
+    closeWheel();
+    closeAR();
     closeStats();
     closeExplore();
     $('#table-tip').hidden = true;
@@ -498,6 +504,7 @@
     KG.kitchen.onChef = (id) => {
       const st = KG.kitchen.station(id);
       if (!st) return;
+      KG.kitchen.flare && KG.kitchen.flare(id);
       const bubble = $('#chef-bubble');
       bubble.hidden = false;
       bubble.textContent = `${st.name}: ${st.line}`;
@@ -630,6 +637,20 @@
       closeExplore();
       openReward();
     });
+    $('#explore-wheel').addEventListener('click', () => {
+      closeExplore();
+      openWheel();
+    });
+    $('#inspect-btn').addEventListener('click', () => {
+      const on = KG.scene.toggleInspect && KG.scene.toggleInspect();
+      $('#inspect-btn').textContent = on ? 'Back to table' : 'Rotate / Inspect';
+    });
+    $('#ar-btn').addEventListener('click', openAR);
+    $('#ar-close').addEventListener('click', closeAR);
+    $('#ar-scrim').addEventListener('click', closeAR);
+    $('#wheel-spin').addEventListener('click', spinWheel);
+    $('#wheel-close').addEventListener('click', closeWheel);
+    $('#wheel-scrim').addEventListener('click', closeWheel);
     if (new URLSearchParams(location.search).get('stats') === '1') openStats();
   }
 
@@ -643,6 +664,7 @@
       `<li class="${snap[id] ? 'done' : ''}"><span>${snap[id] ? '✓' : '○'}</span>${STEP_COPY[id]}</li>`
     ).join('');
     $('#explore-reward').hidden = snap.done !== 3;
+    $('#explore-wheel').hidden = !(snap.done === 3 && KG.engage.canSpin());
   }
 
   function closeExplore() {
@@ -656,7 +678,7 @@
     if (!result.fresh) return;
     const coins = (KG.config.reward && KG.config.reward.coinsPerStep) || 25;
     toast(`${label} · +${coins} Foodie Coins`, false);
-    if (result.justFinished) setTimeout(openReward, 700);
+    if (result.justFinished) setTimeout(openWheel, 700);
   }
 
   function openStats() {
@@ -678,6 +700,86 @@
   function closeStats() {
     $('#stats-modal').hidden = true;
     $('#stats-scrim').hidden = true;
+  }
+
+  U.foundCoin = function (id, mesh) {
+    const result = KG.engage && KG.engage.findCoin(id);
+    if (!result || !result.fresh) return;
+    if (mesh) mesh.removeFromParent();
+    toast(`Golden Foodie Coin · +${result.coins}`, false);
+  };
+
+  let wheelTurning = false;
+  function openWheel() {
+    if (!KG.engage || !KG.engage.canSpin()) {
+      openReward();
+      return;
+    }
+    $('#wheel-result').hidden = true;
+    $('#wheel-spin').hidden = false;
+    $('#mystery-wheel').style.transform = 'rotate(0deg)';
+    $('#wheel-modal').hidden = false;
+    $('#wheel-scrim').hidden = false;
+    closeExplore();
+  }
+  function closeWheel() {
+    $('#wheel-modal').hidden = true;
+    $('#wheel-scrim').hidden = true;
+  }
+  function spinWheel() {
+    if (wheelTurning || !KG.engage || !KG.engage.canSpin()) return;
+    wheelTurning = true;
+    const prize = KG.engage.spinWheel();
+    const turns = 5 * 360 + Math.floor(Math.random() * 360);
+    const wheel = $('#mystery-wheel');
+    wheel.style.transition = 'transform 2.6s cubic-bezier(.15,.7,.1,1)';
+    wheel.style.transform = `rotate(${turns}deg)`;
+    $('#wheel-spin').hidden = true;
+    setTimeout(() => {
+      wheelTurning = false;
+      const result = $('#wheel-result');
+      result.hidden = false;
+      result.textContent = prize ? prize.label : 'Better luck next visit';
+      toast(prize ? prize.label : 'Spin complete', false);
+      renderExplore();
+    }, 2700);
+  }
+
+  let arScript;
+  function ensureViewer() {
+    if (customElements.get('model-viewer')) return Promise.resolve();
+    if (arScript) return arScript;
+    arScript = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.type = 'module';
+      s.src = 'https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js';
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('model-viewer failed'));
+      document.head.appendChild(s);
+    });
+    return arScript;
+  }
+  async function openAR() {
+    const id = KG.scene.currentDishId && KG.scene.currentDishId();
+    const dish = id && KG.menuById[id];
+    if (!dish || !dish.glbUrl) {
+      toast('This plate is still procedural. Add a glbUrl to view it in AR.', false);
+      return;
+    }
+    try { await ensureViewer(); } catch (e) {
+      toast('AR viewer could not load.', false);
+      return;
+    }
+    $('#ar-title').textContent = dish.name;
+    const viewer = $('#ar-model');
+    viewer.setAttribute('src', dish.glbUrl);
+    viewer.setAttribute('alt', dish.name);
+    $('#ar-modal').hidden = false;
+    $('#ar-scrim').hidden = false;
+  }
+  function closeAR() {
+    $('#ar-modal').hidden = true;
+    $('#ar-scrim').hidden = true;
   }
 
   function openReward() {

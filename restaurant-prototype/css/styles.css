@@ -1074,6 +1074,27 @@ body.is-seated .hint { bottom: calc(104px + var(--safe-bottom)); }
   background: var(--gold);
 }
 .reward-actions { display: flex; justify-content: center; gap: 8px; }
+.wheel-wrap { position: relative; width: 220px; height: 220px; margin: 16px auto 8px; }
+.mystery-wheel {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: conic-gradient(#f6c65b 0 90deg, #2a1a06 90deg 180deg, #c41838 180deg 270deg, #1f6b45 270deg 360deg);
+  box-shadow: inset 0 0 0 10px rgba(255,255,255,0.18), 0 10px 28px rgba(0,0,0,0.28);
+}
+.wheel-pointer {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: -6px;
+  width: 0;
+  height: 0;
+  transform: translateX(-50%);
+  border-left: 9px solid transparent;
+  border-right: 9px solid transparent;
+  border-top: 16px solid #fff8e8;
+}
+#seat-bar .pill { padding: 10px 12px; font-size: 0.82rem; }
 
 @media (max-width: 720px) {
   .explore-pill { font-size: 0.68rem; padding: 6px 8px; }

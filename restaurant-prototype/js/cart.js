@@ -122,6 +122,9 @@
     guest: false,
     dish: false,
     rewardSeen: false,
+    foundCoins: [],
+    wheelSpun: false,
+    wheelPrize: '',
   });
 
   function load() {
@@ -164,6 +167,42 @@
   E.markRewardSeen = function () {
     state.rewardSeen = true;
     save();
+  };
+
+  E.foundCoins = () => (state.foundCoins || []).slice();
+
+  /** Hide-and-seek coin. Awards +20 once. */
+  E.findCoin = function (id) {
+    state.foundCoins = state.foundCoins || [];
+    if (state.foundCoins.includes(id)) return { fresh: false, snapshot: E.snapshot() };
+    state.foundCoins.push(id);
+    state.coins += 20;
+    save();
+    return { fresh: true, coins: 20, snapshot: E.snapshot() };
+  };
+
+  E.canSpin = () => STEPS.every((s) => state[s]) && !state.wheelSpun;
+
+  const WHEEL = [
+    { label: '+30 Foodie Coins', coins: 30 },
+    { label: 'Free Masala Papad', code: 'KG-PAPAD' },
+    { label: '10% Off', code: 'KG3D-10OFF' },
+    { label: 'Free Cold Coffee', code: 'KG-COFFEE' },
+  ];
+
+  /** One spin after the explorer challenge. */
+  E.spinWheel = function () {
+    if (!E.canSpin()) return null;
+    const prize = WHEEL[Math.floor(Math.random() * WHEEL.length)];
+    state.wheelSpun = true;
+    state.wheelPrize = prize.label;
+    if (prize.coins) state.coins += prize.coins;
+    if (prize.code) {
+      state.rewardCode = prize.code;
+      state.rewardTitle = prize.label;
+    }
+    save();
+    return prize;
   };
 
   E.partnerUrl = function (kind) {

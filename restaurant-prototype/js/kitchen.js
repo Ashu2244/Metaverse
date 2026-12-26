@@ -151,7 +151,7 @@
       { look: { skin: 0xc48a62, shirt: 0xf4f1ea, pants: 0x2c241c, hair: 0x140e0a, apron: 0xf0ebe2 }, kind: 'walker', station: 1, spot: { x: 0.08, z: z0 + 4.05, face: 0.04 } },
       { look: { skin: 0xb07a52, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1a120c, apron: 0xece6da }, kind: 'walker', station: 3, spot: { x: -1.52, z: z0 + 3.15, face: -1.35 } },
     ];
-    crew.forEach((member, i) => {
+    function placeChef(member) {
       const st = stations[member.station];
       const chef = KG.people.makeChef(member.look, member.kind);
       chef.root.position.set(member.spot.x, 0, member.spot.z);
@@ -171,10 +171,25 @@
         chef.neck.add(hat);
       }
       chef.root.userData.chefId = st.id;
-      KG.scene.add(chef.root, () => K.onChef && K.onChef(st.id));
-      chefs.push({ chef, station: st, phase: i * 1.7 });
+      return chef;
+    }
+    crew.forEach((member, i) => {
+      const chef = placeChef(member);
+      KG.scene.add(chef.root, () => K.onChef && K.onChef(stations[member.station].id));
+      chefs.push({ chef, station: stations[member.station], phase: i * 1.7, member });
       ctx.obstacles.push({ x: member.spot.x, z: member.spot.z, hx: 0.32, hz: 0.32 });
     });
+    K.upgradeModels = function () {
+      chefs.forEach((c) => {
+        if (c.chef.gltf) return;
+        if (!KG.assets || !KG.assets.characters || !KG.assets.characters[c.member.kind]) return;
+        const chef = placeChef(c.member);
+        if (!chef.gltf) return;
+        KG.scene.remove(c.chef.root);
+        KG.scene.add(chef.root, () => K.onChef && K.onChef(c.station.id));
+        c.chef = chef;
+      });
+    };
 
     const cap = mobile ? 18 : 30;
     for (let i = 0; i < cap; i++) {
@@ -462,10 +477,13 @@
     const cam = KG.scene.getCamera().position;
     let near = 0;
     stations.forEach((st) => {
+      if (st.flare) st.flare = Math.max(0, st.flare - dt * 0.85);
       const flick = 0.75 + Math.sin(time * (st.kind === 'wok' ? 18 : 9) + st.x) * 0.25;
-      if (st.glow) st.glow.intensity = (st.kind === 'tandoor' ? 1.3 : 0.8) * flick;
+      const boost = 1 + (st.flare || 0) * (st.kind === 'tandoor' ? 2.4 : 1.8);
+      if (st.glow) st.glow.intensity = (st.kind === 'tandoor' ? 1.3 : 0.8) * flick * boost;
       if (st.flame && st.flame.material.color) {
-        st.flame.scale.setScalar(0.9 + flick * 0.15);
+        const flare = st.kind === 'wok' ? 1 + (st.flare || 0) * 1.6 : 1 + (st.flare || 0) * 0.45;
+        st.flame.scale.setScalar((0.9 + flick * 0.15) * flare);
       }
       if (st.kind === 'wok' && st.tool) {
         st.tool.position.y = 1.16 + Math.abs(Math.sin(time * 7)) * 0.06;
@@ -500,6 +518,10 @@
           elbow.quaternion.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -0.35 + cook));
         }
         if (chef.bones && chef.bones.neck) chef.bones.neck.rotation.y += Math.sin(time * 0.6 + c.phase) * 0.12;
+        if (c.burst) {
+          c.burst = Math.max(0, c.burst - dt);
+          chef.root.scale.setScalar(1 + Math.sin((1 - c.burst) * 22) * 0.045 * c.burst);
+        } else if (chef.root.scale.x !== 1) chef.root.scale.setScalar(1);
         return;
       }
       const arm = chef.arms[1];
@@ -520,6 +542,12 @@
     });
   }
 
+  K.flare = function (id) {
+    const st = stations.find((s) => s.id === id);
+    if (st) st.flare = 1;
+    const cook = chefs.find((ch) => ch.station.id === id);
+    if (cook) cook.burst = 1;
+  };
   K.station = (id) => stations.find((s) => s.id === id);
   K.chefWorld = function (id) {
     const c = chefs.find((ch) => ch.station.id === id);

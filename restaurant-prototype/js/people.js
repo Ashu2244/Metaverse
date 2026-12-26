@@ -303,6 +303,13 @@
       else if (w.state === 'talk') play(p, 'look_around');
       else play(p, 'idle');
       p.mixer.update(dt);
+      if (w.state === 'idle' && p.bones && p.bones.neck) {
+        p.bones.neck.rotation.y += Math.sin(time * 0.55) * 0.16;
+        p.bones.neck.rotation.x += Math.sin(time * 1.35) * 0.035;
+      }
+      if (p.bones && p.bones.spine && w.state === 'idle') {
+        p.bones.spine.rotation.x += Math.sin(time * 1.5) * 0.012;
+      }
       w.gestureT = Math.max(0, w.gestureT - dt);
       if (w.gestureT <= 0 && (w.state === 'talk' || w.state === 'wave' || w.state === 'serve')) w.state = 'idle';
       return;
@@ -438,9 +445,10 @@
       applySit(g.p);
       const neck = g.p.bones.neck;
       if (neck) {
-        neck.rotation.y += Math.sin(time * 0.7 + g.seed) * 0.18;
-        neck.rotation.x += Math.sin(time * 2.1 + g.seed) * 0.03;
+        neck.rotation.y += Math.sin(time * 0.7 + g.seed) * 0.22;
+        neck.rotation.x += Math.sin(time * 1.6 + g.seed) * 0.04;
       }
+      if (g.p.bones && g.p.bones.spine) g.p.bones.spine.rotation.x += Math.sin(time * 1.35 + g.seed) * 0.015;
       return;
     }
     const [armL, armR] = g.p.arms;
@@ -464,9 +472,48 @@
   // ---------------------------------------------------------------------------
   // Public API
   // ---------------------------------------------------------------------------
+  let w;
+  let guests = [];
+  let hooksRef = {};
+  P.upgradeModels = function () {
+    if (!KG.assets || !KG.assets.characters || !KG.assets.characters.walker || !w) return;
+    if (!w.p.gltf) {
+      const pos = w.p.root.position.clone();
+      const ry = w.p.root.rotation.y;
+      const state = w.state;
+      const path = w.path.slice();
+      const stop = w.stop;
+      const facing = w.facing;
+      KG.scene.remove(w.p.root);
+      const next = createWaiter(hooksRef.onWaiterClick ? () => hooksRef.onWaiterClick() : null);
+      next.p.root.position.copy(pos);
+      next.p.root.rotation.y = ry;
+      w.p = next.p;
+      w.state = state;
+      w.path = path;
+      w.stop = stop;
+      w.facing = facing;
+    }
+    guests.forEach((g) => {
+      if (g.p.gltf || !KG.assets.characters[g.g.model]) return;
+      const pos = g.p.root.position.clone();
+      const ry = g.p.root.rotation.y;
+      KG.scene.remove(g.p.root);
+      const p = spawnGltf(g.g.model);
+      if (!p) return;
+      seatedPose(p);
+      p.root.position.copy(pos);
+      p.root.rotation.y = ry;
+      p.root.userData.guestId = g.g.id;
+      KG.scene.add(p.root, () => hooksRef.onGuestClick && hooksRef.onGuestClick(g.g.id));
+      g.p = p;
+    });
+  };
+
   P.init = function (hooks = {}) {
-    const w = createWaiter(hooks.onWaiterClick ? () => hooks.onWaiterClick() : null);
-    const guests = createGuests(hooks);
+    hooksRef = hooks;
+    w = createWaiter(hooks.onWaiterClick ? () => hooks.onWaiterClick() : null);
+    guests = createGuests(hooks);
     const bubble = document.getElementById('waiter-bubble');
     let bubbleTimer = 0;
 
