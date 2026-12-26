@@ -13,7 +13,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Poppins:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="preload" as="image" href="assets/photos/front.png" />
-  <link rel="stylesheet" href="css/styles.css?v=4.2.2" />
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/styles.css?v=4.3.23" />
 </head>
 <body>
   <!-- ======================= Homepage ======================= -->
@@ -79,6 +81,7 @@
           <p class="explore-title">Explore &amp; Unlock</p>
           <p id="explore-coins" class="explore-coins">0 Foodie Coins</p>
           <ol id="explore-steps" class="explore-steps"></ol>
+          <button id="explore-reward" class="pill gold explore-reward" type="button" hidden>View reward code</button>
         </div>
       </div>
       <button id="cart-btn" class="round cart-btn" type="button" aria-label="Your order" title="Your order">
@@ -293,7 +296,7 @@
       OrbitControls, RoomEnvironment, GLTFLoader, RGBELoader, KTX2Loader, MeshoptDecoder, cloneSkinned,
     });
 
-    const APP_VERSION = '4.2.2'; // bump after editing JS so browsers fetch fresh files
+    const APP_VERSION = '4.3.23'; // bump after editing JS so browsers fetch fresh files
     const files = ['js/data.js', 'js/textures.js', 'js/assets.js', 'js/food.js', 'js/people.js', 'js/scene.js', 'js/kitchen.js', 'js/audio.js', 'js/cart.js', 'js/waiter.js', 'js/ui.js', 'js/main.js'];
     for (let i = 0; i < files.length; i++) {
       await new Promise((resolve, reject) => {

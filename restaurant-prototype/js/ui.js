@@ -117,11 +117,13 @@
 
   /** Puts a dish on the guest's plate — sitting them at the nearest free table first if needed. */
   U.previewDish = function (id) {
+    if (!KG.menuById[id]) return;
     if (!state.seated) {
       state.pendingDish = id;
       KG.scene.sitAt(state.lastTable && isFree(state.lastTable) ? state.lastTable : KG.scene.nearestTableId());
       return;
     }
+    state.pendingDish = null;
     KG.scene.showDish(id);
     state.onPlate = id;
     renderMenuQty();
@@ -152,22 +154,21 @@
       </li>`
       )
       .join('');
+    $('#menu-list').querySelectorAll('.dish').forEach((li) => {
+      li.querySelector('.dish-main').addEventListener('click', () => {
+        U.previewDish(li.dataset.id);
+        if (mobile()) collapseMenu(true);
+      });
+    });
     $('#menu-list').addEventListener('click', (e) => {
       const li = e.target.closest('.dish');
-      if (!li) return;
-      const id = li.dataset.id;
       const act = e.target.closest('[data-act]');
-      if (act) {
-        const a = act.dataset.act;
-        if (a === 'add') { KG.cart.add(id, 1); bumpCart(); toast(`Added ${KG.menuById[id].short} to your order`); }
-        if (a === 'plus') KG.cart.add(id, 1);
-        if (a === 'minus') KG.cart.setQty(id, KG.cart.qty(id) - 1);
-        return;
-      }
-      if (e.target.closest('.dish-main')) {
-        U.previewDish(id);
-        if (mobile()) collapseMenu(true);
-      }
+      if (!li || !act) return;
+      const id = li.dataset.id;
+      const a = act.dataset.act;
+      if (a === 'add') { KG.cart.add(id, 1); bumpCart(); toast(`Added ${KG.menuById[id].short} to your order`); }
+      if (a === 'plus') KG.cart.add(id, 1);
+      if (a === 'minus') KG.cart.setQty(id, KG.cart.qty(id) - 1);
     });
     $('#menu-handle').addEventListener('click', () => collapseMenu(!$('#menu-panel').classList.contains('collapsed')));
     renderMenuQty();
@@ -196,6 +197,7 @@
 
   function collapseMenu(on) {
     $('#menu-panel').classList.toggle('collapsed', on);
+    syncSheets();
   }
 
   function closeMenu() {
@@ -264,8 +266,7 @@
     requestAnimationFrame(() => $('#cart-drawer').classList.add('open'));
     if (booking) {
       $('#booking').open = true;
-      setTimeout(() => $('#bk-date').focus({ preventScroll: true }), 350);
-      $('#booking').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      $('#booking').scrollIntoView({ block: 'nearest' });
     }
   };
 
@@ -407,7 +408,9 @@
 
   /** Phones: the waiter button hides while the menu or chat sheet covers the bottom. */
   function syncSheets() {
-    document.body.classList.toggle('sheet-open', !$('#menu-panel').hidden || $('#chat-panel').classList.contains('open'));
+    const open = !$('#menu-panel').hidden || $('#chat-panel').classList.contains('open');
+    document.body.classList.toggle('sheet-open', open);
+    if (KG.scene && KG.scene.setSheetOpen) KG.scene.setSheetOpen(open);
   }
 
   U.closeTop = function () {
@@ -543,7 +546,7 @@
     marks.forEach((m, i) => {
       const el = layer.children[i];
       const p = KG.scene.project(m.pos);
-      if (!p || KG.scene.inKitchen()) { el.hidden = true; return; }
+      if (!p || KG.scene.inKitchen() || KG.scene.getSeated()) { el.hidden = true; return; }
       el.hidden = false;
       el.style.left = p.x + 'px';
       el.style.top = p.y + 'px';
@@ -610,6 +613,11 @@
     KG.engage && KG.engage.onChange(renderExplore);
     $('#explore-btn').addEventListener('click', () => {
       const open = $('#explore-card').hidden;
+      if (open) {
+        closeChat();
+        closeMenu();
+        closeCart();
+      }
       $('#explore-card').hidden = !open;
       $('#explore-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
     });
@@ -618,6 +626,10 @@
     $('#reward-close').addEventListener('click', closeReward);
     $('#reward-scrim').addEventListener('click', closeReward);
     $('#reward-copy').addEventListener('click', copyReward);
+    $('#explore-reward').addEventListener('click', () => {
+      closeExplore();
+      openReward();
+    });
     if (new URLSearchParams(location.search).get('stats') === '1') openStats();
   }
 
@@ -630,6 +642,7 @@
     $('#explore-steps').innerHTML = KG.engage.steps().map((id) =>
       `<li class="${snap[id] ? 'done' : ''}"><span>${snap[id] ? '✓' : '○'}</span>${STEP_COPY[id]}</li>`
     ).join('');
+    $('#explore-reward').hidden = snap.done !== 3;
   }
 
   function closeExplore() {

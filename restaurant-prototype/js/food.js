@@ -45,7 +45,7 @@
       d.updateMatrix();
       im.setMatrixAt(i, d.matrix);
     }
-    im.castShadow = true;
+    im.castShadow = false;
     return im;
   }
 
@@ -143,7 +143,7 @@
     for (let i = 0; i < 3; i++) {
       g.add(mesh(new T.TorusGeometry(0.02 - i * 0.004, 0.0028, 6, 20), mat(0xd9a0c4, 0.45), { x: 0.07, y: 0.004, z: 0.06, rx: Math.PI / 2 }));
     }
-    g.add(katori(-0.095, 0.07, 0x4f9a3a));
+    g.add(katori(-0.072, 0.052, 0x4f9a3a));
     return g;
   }
 
@@ -156,7 +156,7 @@
     g.add(mesh(new T.TorusGeometry(0.091, 0.005, 8, 40), mat(0xd08a4c, 0.3, { metalness: 0.9 }), { y: 0.092, rx: Math.PI / 2 }));
     // mounded rice, mostly white with saffron-orange patches
     g.add(mesh(wobble(new T.SphereGeometry(0.088, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), 0.004), mat(0xf4ead2, 0.75), { y: 0.075, s: [1, 0.42, 1] }));
-    [[0xf2a23a, 160], [0xfdf8ea, 220]].forEach(([color, count]) =>
+    [[0xf2a23a, 48], [0xfdf8ea, 64]].forEach(([color, count]) =>
       g.add(
         sprinkle(new T.CapsuleGeometry(1, 3, 2, 4), mat(color, 0.6), count, (d) => {
           const a = rand(0, 6.28), r = Math.sqrt(Math.random()) * 0.082;
@@ -187,7 +187,7 @@
       })
     );
     // raita on the side
-    g.add(katori(0.12, 0.07, 0xf6f2e6, 0.03));
+    g.add(katori(0.058, 0.05, 0xf6f2e6, 0.026));
     return g;
   }
 
@@ -272,8 +272,8 @@
     const glassMat = lowEnd
       ? new T.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, roughness: 0.05, side: T.DoubleSide })
       : new T.MeshPhysicalMaterial({
-          color: 0xffffff, transmission: 1, thickness: 0.004, roughness: 0.04, ior: 1.5,
-          transparent: true, side: T.DoubleSide, specularIntensity: 1,
+          color: 0xffffff, roughness: 0.06, transparent: true, opacity: 0.28,
+          side: T.DoubleSide, clearcoat: 0.8,
         });
     const glass = mesh(new T.LatheGeometry(glassPts, 48), glassMat, { y: 0.004 });
     glass.castShadow = false;

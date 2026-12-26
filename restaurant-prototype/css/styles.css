@@ -303,6 +303,7 @@ body.in-3d .home {
 .view {
   position: fixed;
   inset: 0;
+  overflow: hidden;
   opacity: 0;
   transition: opacity 0.6s var(--ease);
 }
@@ -320,6 +321,7 @@ body.in-3d .view { opacity: 1; }
 
 .chip.back {
   position: absolute;
+  z-index: 6;
   top: calc(16px + var(--safe-top));
   left: 16px;
   display: inline-flex;
@@ -338,6 +340,7 @@ body.in-3d .view { opacity: 1; }
 
 .controls {
   position: absolute;
+  z-index: 6;
   top: calc(16px + var(--safe-top));
   right: 16px;
   display: flex;
@@ -388,6 +391,7 @@ body.in-3d .view { opacity: 1; }
 /* waiter speech bubble (positioned from JS) */
 .waiter-bubble {
   position: absolute;
+  z-index: 5;
   transform: translate(-50%, -100%);
   max-width: 240px;
   padding: 10px 14px;
@@ -872,8 +876,9 @@ body.is-seated .hint { bottom: calc(104px + var(--safe-bottom)); }
     border-radius: 22px 22px 0 0;
     padding-bottom: var(--safe-bottom);
   }
-  .menu-panel { height: 58vh; animation: sheetUp 0.4s var(--ease); transition: height 0.35s var(--ease); }
+  .menu-panel { height: min(52vh, calc(100dvh - 220px)); animation: sheetUp 0.4s var(--ease); transition: height 0.35s var(--ease); }
   .menu-panel.collapsed { height: 150px; }
+  body.sheet-open .seat-bar { visibility: hidden; pointer-events: none; }
   .menu-panel.collapsed .menu-list { overflow: hidden; }
   @keyframes sheetUp { from { transform: translateY(40px); opacity: 0; } }
   .chat-panel { height: 76vh; transform: translateY(30px); }
@@ -1019,6 +1024,7 @@ body.is-seated .hint { bottom: calc(104px + var(--safe-bottom)); }
 .explore-steps li { display: flex; gap: 8px; font-size: 0.76rem; color: var(--muted); }
 .explore-steps li.done { color: var(--ink); }
 .explore-steps span { color: var(--gold); }
+.explore-reward { width: 100%; margin-top: 10px; }
 
 .partner-row { display: grid; gap: 8px; margin-top: 10px; }
 .partner-btn {

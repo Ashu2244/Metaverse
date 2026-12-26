@@ -43,6 +43,7 @@
   let seated = null;
   let mode = 'orbit';
   let tween = null;
+  let sheetOpen = false;
   let preSeatPose = null;
   let visit = null;       // pose saved when jumping to the kitchen
   let focusPose = null;   // pose saved when leaning in to talk to a diner
@@ -65,10 +66,10 @@
     softDot = KG.textures.softDot();
 
     renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.5 : 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.25 : 1.5));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.shadowMap.type = T.PCFShadowMap;
     renderer.shadowMap.autoUpdate = false; // refreshed a few times per second in loop()
     renderer.toneMapping = T.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.92;
@@ -227,7 +228,7 @@
     M.greyBoards = std(0xffffff, 0.85, 0, { map: Tx.greyBoards() });
     M.stone = std(0xffffff, 0.8, 0, { map: Tx.stonePanel() });
     M.gold = std(0xd4a640, 0.3, 1);
-    M.glassClear = new T.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, roughness: 0.04, transmission: isMobile ? 0 : 0.55, thickness: 0.01 });
+    M.glassClear = new T.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, roughness: 0.06, clearcoat: 0.7 });
   }
 
   // ---------------------------------------------------------------------------
@@ -610,6 +611,19 @@
     return m;
   }
 
+  function tissueBox(x, topY, z) {
+    const g = new T.Group();
+    const holder = std(0xc4a574, 0.55);
+    const tissue = std(0xf7f3ea, 0.85);
+    g.add(box(0.11, 0.045, 0.07, holder, 0, 0.022, 0));
+    g.add(box(0.092, 0.008, 0.052, std(0x8a6840, 0.6), 0, 0.046, 0, { cast: false }));
+    g.add(box(0.07, 0.028, 0.004, tissue, 0, 0.058, 0.006, { cast: false }));
+    g.add(box(0.062, 0.022, 0.003, tissue, 0.004, 0.056, -0.004, { cast: false }));
+    g.position.set(x, topY, z);
+    g.rotation.y = 0.18;
+    return g;
+  }
+
   function buildTables() {
     const menuTex = KG.textures.menuCard();
     const lampHaloMat = new T.SpriteMaterial({ map: softDot, color: 0xffc46a, transparent: true, opacity: 0.85, depthWrite: false, blending: T.AdditiveBlending });
@@ -666,8 +680,7 @@
       [[-0.44, -0.27], [-0.37, -0.29], [-0.44, -0.2], [-0.37, -0.22]].forEach(([gx, gz]) =>
         g.add(cyl(0.026, 0.032, 0.09, M.glassClear, gx, topY + 0.045, gz, 16))
       );
-      // tissue holder
-      g.add(box(0.1, 0.06, 0.06, std(0xd8d0c0, 0.6), -0.42, topY + 0.03, 0.02));
+      g.add(tissueBox(-0.42, topY, 0.02));
 
       // folded "tent" menu card — clickable
       const tent = new T.Group();
@@ -686,7 +699,7 @@
 
       // dish slot on the guest plate
       const slot = new T.Group();
-      slot.position.set(0, topY + 0.012, 0.2);
+      slot.position.set(0, topY + 0.003, 0.2);
       g.add(slot);
 
       // pulsing floor highlight (stretched along z to wrap the benches)
@@ -749,7 +762,7 @@
     sun.position.set(-2.4, 8.5, -10);
     sun.target.position.set(0, 0.4, 1);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
+    sun.shadow.mapSize.set(isMobile ? 512 : 1024, isMobile ? 512 : 1024);
     Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 20, bottom: -14, near: 1, far: 42 });
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
@@ -800,7 +813,7 @@
       walk.dragging = false;
       if (!downAt) return;
       const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
-      if (moved < 7 && performance.now() - downAt.t < 600) handleClick(e, container);
+      if (moved < 10 && performance.now() - downAt.t < 2000) handleClick(e, container);
       downAt = null;
     });
 
@@ -830,8 +843,12 @@
 
   const seatingOn = () => cb.seating !== false;
 
+  let hoverAt = 0;
   function updateHover(e, container) {
     if (tween || !seatingOn()) return;
+    const now = performance.now();
+    if (now - hoverAt < 40) return;
+    hoverAt = now;
     const obj = pick(e, container);
     const custom = obj && findPickHandler(obj);
     const t = obj && !custom ? tables.find((tb) => tb.id === obj.userData.tableId) : null;
@@ -920,13 +937,74 @@
       controls.enabled = true;
       applySeatedLimits();
       cb.onSeated && cb.onSeated(id);
+      if (sheetOpen) frameSeatedForSheet();
     });
+  };
+
+  /** Bottom-sheet height covering the seated plate on phones; 0 on desktop side panels. */
+  function coveringSheetHeight() {
+    if (innerWidth > 720) return 0;
+    let sheetH = 0;
+    const menu = document.getElementById('menu-panel');
+    if (menu && !menu.hidden) sheetH = Math.max(sheetH, menu.getBoundingClientRect().height);
+    const chat = document.getElementById('chat-panel');
+    if (chat && chat.classList.contains('open')) sheetH = Math.max(sheetH, chat.getBoundingClientRect().height);
+    return sheetH;
+  }
+
+  function seatedPlateScreenY() {
+    if (!seated || !seated.slot) return null;
+    camera.updateMatrixWorld(true);
+    const p = seated.slot.getWorldPosition(new T.Vector3());
+    p.y += 0.03;
+    const s = S.project(p, true);
+    return s ? s.y : null;
+  }
+
+  function clearSheetFrame() {
+    if (camera) {
+      camera.clearViewOffset();
+      if (renderer) camera.aspect = renderer.domElement.clientWidth / Math.max(1, renderer.domElement.clientHeight);
+      camera.updateProjectionMatrix();
+    }
+    const stage = renderer && renderer.domElement.parentElement;
+    if (stage) stage.style.transform = '';
+  }
+
+  /** Slide the 3D stage up so the seated plate stays visible above a bottom sheet. */
+  function frameSeatedForSheet() {
+    if (!camera || !renderer) return;
+    const canvas = renderer.domElement;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const stage = canvas.parentElement;
+    clearSheetFrame();
+    if (!seated || !sheetOpen || w < 2 || h < 2) return;
+    const sheetH = coveringSheetHeight();
+    if (sheetH < 8) return;
+    const y = seatedPlateScreenY();
+    if (y == null) return;
+    const targetY = Math.max(92, (h - sheetH) * 0.48);
+    const shift = Math.round(Math.max(0, Math.min(sheetH - 12, y - targetY)));
+    if (stage && shift > 0) stage.style.transform = 'translateY(' + (-shift) + 'px)';
+  }
+
+  S.setSheetOpen = function (on) {
+    sheetOpen = !!on;
+    if (tween) return;
+    frameSeatedForSheet();
+    // Menu height animates (open / collapse); remeasure after the sheet settles.
+    if (sheetOpen) {
+      requestAnimationFrame(frameSeatedForSheet);
+      setTimeout(frameSeatedForSheet, 420);
+    }
   };
 
   S.standUp = function () {
     if (!seated || tween) return;
     const pose = preSeatPose || { pos: OVERVIEW.pos, target: OVERVIEW.target, fov: OVERVIEW.fov, mode: 'orbit' };
     seated = null;
+    clearSheetFrame();
     tweenCamera(pose.pos.clone(), pose.target.clone(), pose.fov, 1.4, () => {
       mode = pose.mode;
       if (mode === 'walk') {
@@ -1013,8 +1091,8 @@
       if (!visit) visit = savePose();
       focusPose = null;
       mode = 'orbit';
-      const eye = isMobile ? new T.Vector3(0.02, 2.2, D / 2 + 0.35) : new T.Vector3(0.05, 1.95, D / 2 + 0.55);
-      tweenCamera(eye, new T.Vector3(0, 1.15, D / 2 + 5.2), isMobile ? 84 : 64, 1.7, () => {
+      const eye = isMobile ? new T.Vector3(0.02, 1.76, D / 2 + 0.92) : new T.Vector3(0.04, 1.6, D / 2 + 1.02);
+      tweenCamera(eye, new T.Vector3(0, 1.16, D / 2 + 5.15), isMobile ? 76 : 66, 1.7, () => {
         controls.enabled = true;
         applyOverviewLimits();
         controls.maxDistance = 6;
@@ -1179,7 +1257,7 @@
     const t = tables.find((tb) => tb.id === id);
     if (!t) return;
     t.occupied = true;
-    const topY = TABLE_H + 0.013;
+    const topY = TABLE_H + 0.004;
     [[front, 0.2], [back, -0.2]].forEach(([dish, z]) => {
       if (!dish) return;
       const d = KG.food.create(dish);
@@ -1223,10 +1301,10 @@
         const c1 = 1.70158, c3 = c1 + 1; // easeOutBack
         const s = 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
         t.dish.scale.setScalar(Math.max(0.001, s));
-        t.dish.position.y = (1 - x) * 0.12;
+        t.dish.position.y = (1 - x) * 0.035;
         if (pop.t >= 1) delete t.dish.userData.pop;
       }
-      if (t === seated) t.dish.rotation.y += dt * 0.35; // turntable
+      if (t.dish.userData.pop == null) t.dish.position.y = 0;
     });
     for (let i = outgoing.length - 1; i >= 0; i--) {
       const o = outgoing[i];
@@ -1325,7 +1403,7 @@
     updaters.forEach((fn) => fn(dt, time));
 
     // Shadows only need refreshing a few times a second (people & dishes move slowly)
-    if (++frame % 6 === 0) renderer.shadowMap.needsUpdate = true;
+    if (++frame % 12 === 0) renderer.shadowMap.needsUpdate = true;
 
     renderer.render(scene, camera);
     cb.onFrame && cb.onFrame();
@@ -1335,5 +1413,6 @@
     camera.aspect = container.clientWidth / container.clientHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(container.clientWidth, container.clientHeight);
+    if (seated && sheetOpen && !tween) frameSeatedForSheet();
   }
 })();

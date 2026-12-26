@@ -178,7 +178,7 @@
       return { text: 'Most plates are ready in 10–20 minutes. Cold Coffee is about 5.', chips: ['Best sellers?'] };
     }
     if (has(text, /\b(chef|kitchen|tandoor|wok|kadhai|cook)\b/) && !first) {
-      return { text: 'Our open kitchen is through the arch at the back. Ramesh is on the kadhai, Iqbal at the tandoor, and Mei on the wok. Tap Visit Kitchen to walk in.', chips: ['Best sellers?', 'Veg options?'] };
+      return { text: 'Our open kitchen is through the arch at the back. The kadhai and wok are both working, and the tandoor stays fired for Paneer Tikka. Tap Visit Kitchen to walk in.', chips: ['Best sellers?', 'Veg options?'] };
     }
 
     // --- price ---

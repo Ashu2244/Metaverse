@@ -1,10 +1,10 @@
 /* =============================================================================
- * kitchen.js — Walkable open kitchen with three animated chefs
+ * kitchen.js — Walkable open kitchen with four animated chefs
  * -----------------------------------------------------------------------------
- * Built behind the dining hall's back wall. Each station is lightweight
+ * Built behind the dining hall's back wall. Stations stay lightweight
  * procedural geometry: a curry kadhai, a clay tandoor and a Chinese wok.
- * Steam / ember particles are capped, and cooking sounds fade in when the
- * camera is nearby (only while ambient sound is on).
+ * The room is dressed as a working pass — steel, prep, produce and stacked
+ * ware — without extra shadow casters on every small prop.
  *
  * KG.kitchen.build(ctx)   ctx: { scene, obstacles, isMobile, softDot }
  * Chefs are clickable; KG.kitchen.onChef(id) is set by ui.js.
@@ -20,12 +20,53 @@
   const std = (color, roughness = 0.6, metalness = 0, extra = {}) =>
     new T.MeshStandardMaterial({ color, roughness, metalness, ...extra });
 
-  function mesh(geo, mat, x, y, z) {
+  function mesh(geo, mat, x, y, z, cast = true) {
     const m = new T.Mesh(geo, mat);
     m.position.set(x, y, z);
-    m.castShadow = true;
+    m.castShadow = cast;
     m.receiveShadow = true;
     return m;
+  }
+
+  function canvasTex(draw, repeat) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    draw(c.getContext('2d'));
+    const t = new T.CanvasTexture(c);
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    t.repeat.set(repeat[0], repeat[1]);
+    t.colorSpace = T.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }
+
+  function tileMap() {
+    return canvasTex((ctx) => {
+      ctx.fillStyle = '#c9c2b4';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = '#aea698';
+      ctx.lineWidth = 4;
+      for (let i = 0; i <= 256; i += 64) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+      }
+    }, [7, 5]);
+  }
+
+  function subwayMap() {
+    return canvasTex((ctx) => {
+      ctx.fillStyle = '#b7b1a6';
+      ctx.fillRect(0, 0, 256, 256);
+      const w = 64, h = 28;
+      for (let row = 0; row < 10; row++) {
+        const ox = (row % 2) * 32;
+        for (let col = -1; col < 6; col++) {
+          ctx.fillStyle = row % 3 === 0 ? '#efeae1' : '#d8d2c6';
+          ctx.fillRect(col * w + ox + 2, row * h + 2, w - 4, h - 4);
+        }
+      }
+    }, [5, 3]);
   }
 
   K.build = function (ctx) {
@@ -34,71 +75,96 @@
     mobile = ctx.isMobile;
     const z0 = 11; // dining hall back wall
 
-    // kitchen floor strip (slightly cooler tile) and a steel back counter
-    const tile = new T.Mesh(new T.PlaneGeometry(9, 7.1), std(0xd8d2c6, 0.45));
+    const tile = new T.Mesh(
+      new T.PlaneGeometry(9, 7.1),
+      new T.MeshStandardMaterial({ map: tileMap(), roughness: 0.42, metalness: 0.04 })
+    );
     tile.rotation.x = -Math.PI / 2;
     tile.position.set(0, 0.004, z0 + 3.55);
     tile.receiveShadow = true;
     scene.add(tile);
 
-    const backWall = new T.Mesh(new T.PlaneGeometry(9, 3.4), std(0xcfc6b8, 0.72));
+    const backWall = new T.Mesh(
+      new T.PlaneGeometry(9, 3.4),
+      new T.MeshStandardMaterial({ map: subwayMap(), roughness: 0.55 })
+    );
     backWall.position.set(0, 1.7, z0 + 7.18);
     backWall.rotation.y = Math.PI;
     backWall.receiveShadow = true;
     scene.add(backWall);
 
-    const steel = std(0xc5c8cc, 0.28, 0.85);
-    const counter = mesh(new T.BoxGeometry(8.2, 0.9, 0.7), steel, 0, 0.45, z0 + 6.15);
-    scene.add(counter);
-    ctx.obstacles.push({ x: 0, z: z0 + 6.15, hx: 4.2, hz: 0.45 });
-
-    // a few wall shelves and stacked pots so the kitchen reads as a working pass
-    const shelf = std(0x8d9094, 0.4, 0.55);
-    [-3.3, 3.3].forEach((x) => {
-      scene.add(mesh(new T.BoxGeometry(1.5, 0.05, 0.28), shelf, x, 2.05, z0 + 6.85));
-      scene.add(mesh(new T.BoxGeometry(1.5, 0.05, 0.28), shelf, x, 2.45, z0 + 6.85));
-      scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.1, 12), std(0xd8d2c4, 0.5), x - 0.3, 2.14, z0 + 6.85));
-      scene.add(mesh(new T.CylinderGeometry(0.1, 0.1, 0.16, 12), std(0x3a3a3e, 0.35, 0.7), x + 0.28, 2.18, z0 + 6.85));
+    // Kitchen side walls and ceiling so the pass reads as a working room.
+    [-1, 1].forEach((s) => {
+      const side = new T.Mesh(
+        new T.PlaneGeometry(7.05, 3.4),
+        new T.MeshStandardMaterial({ map: subwayMap(), roughness: 0.55 })
+      );
+      side.position.set(s * 4.48, 1.7, z0 + 3.55);
+      side.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2;
+      side.receiveShadow = true;
+      scene.add(side);
+    });
+    scene.add(mesh(new T.BoxGeometry(8.92, 0.08, 7.08), new T.MeshBasicMaterial({ color: 0xece6dc }), 0, 3.32, z0 + 3.55, false));
+    [-1.7, 1.7].forEach((x) => {
+      scene.add(mesh(new T.BoxGeometry(2.1, 0.04, 0.14), std(0xf4f1e8, 0.35, 0, { emissive: 0xfff1cc, emissiveIntensity: 0.55 }), x, 3.24, z0 + 3.4, false));
     });
 
-    // warm kitchen fill, no extra shadow casters
-    const fill = new T.PointLight(0xffe2b8, mobile ? 1.1 : 1.6, 9, 1.6);
+    const steel = std(0xc5c8cc, 0.28, 0.85);
+    const steelDark = std(0x8e9398, 0.34, 0.78);
+    const splash = mesh(new T.BoxGeometry(8.4, 1.15, 0.04), steel, 0, 1.55, z0 + 6.52, false);
+    scene.add(splash);
+    [-1, 1].forEach((s) => {
+      scene.add(mesh(new T.BoxGeometry(0.04, 1.15, 6.9), steel, s * 4.46, 0.7, z0 + 3.55, false));
+    });
+
+    const counter = mesh(new T.BoxGeometry(8.2, 0.9, 0.7), steel, 0, 0.45, z0 + 6.15);
+    scene.add(counter);
+    scene.add(mesh(new T.BoxGeometry(8.24, 0.04, 0.74), steelDark, 0, 0.91, z0 + 6.15, false));
+    for (let i = 0; i < 8; i++) {
+      scene.add(mesh(new T.BoxGeometry(0.92, 0.62, 0.02), steelDark, -3.5 + i * 1.0, 0.42, z0 + 5.79, false));
+    }
+    ctx.obstacles.push({ x: 0, z: z0 + 6.15, hx: 4.2, hz: 0.45 });
+
+    dressKitchen(z0, ctx, steel, steelDark);
+
+    const fill = new T.PointLight(0xffe2b8, mobile ? 1.15 : 1.7, 9, 1.6);
     fill.position.set(0, 2.8, z0 + 3.4);
     scene.add(fill);
+    const hoodLight = new T.PointLight(0xfff1d2, mobile ? 0.7 : 1.05, 6, 1.8);
+    hoodLight.position.set(0, 2.55, z0 + 5.4);
+    scene.add(hoodLight);
 
     stations.push(curryStation(-1.25, z0 + 5.3));
     stations.push(tandoorStation(0, z0 + 5.15));
     stations.push(wokStation(1.25, z0 + 5.3));
+    stations.push(prepStation(-2.2, z0 + 3.55));
     ctx.obstacles.push(
       { x: -1.25, z: z0 + 5.3, hx: 0.38, hz: 0.38 },
       { x: 0, z: z0 + 5.15, hx: 0.48, hz: 0.48 },
       { x: 1.25, z: z0 + 5.3, hx: 0.38, hz: 0.38 }
     );
 
-    const looks = [
-      { skin: 0xb97a55, shirt: 0xf4f1ea, pants: 0x2a2a2e, hair: 0x1a100c, apron: 0xc45c26 },
-      { skin: 0xc48a62, shirt: 0xf7f4ee, pants: 0x1f2428, hair: 0x0e0a08, apron: 0x8a2f2f, mustache: true },
-      { skin: 0xa86d48, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1c120c, apron: 0x2f5d8a },
+    // Walker has no red backpack. The hiker model is the one wearing the red bag.
+    const crew = [
+      { look: { skin: 0xb97a55, shirt: 0xf4f1ea, pants: 0x2a2a2e, hair: 0x1a100c, apron: 0xf3efe6 }, kind: 'walker', station: 0, spot: { x: -1.25, z: z0 + 4.15, face: 0 } },
+      { look: { skin: 0xa86d48, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1c120c, apron: 0xe8e2d6 }, kind: 'walker', station: 2, spot: { x: 1.25, z: z0 + 4.15, face: 0.12 } },
+      { look: { skin: 0xc48a62, shirt: 0xf4f1ea, pants: 0x2c241c, hair: 0x140e0a, apron: 0xf0ebe2 }, kind: 'walker', station: 1, spot: { x: 0.08, z: z0 + 4.05, face: 0.04 } },
+      { look: { skin: 0xb07a52, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1a120c, apron: 0xece6da }, kind: 'walker', station: 3, spot: { x: -1.52, z: z0 + 3.15, face: -1.35 } },
     ];
-    const spots = [
-      { x: -1.25, z: z0 + 4.15, face: 0 },
-      { x: 0.58, z: z0 + 4.05, face: -0.35 },
-      { x: 1.25, z: z0 + 4.15, face: 0.12 },
-    ];
-    const kinds = ['walker', 'dog', 'hiker'];
-    stations.forEach((st, i) => {
-      const chef = KG.people.makeChef(looks[i], kinds[i]);
-      chef.root.position.set(spots[i].x, 0, spots[i].z);
-      chef.root.rotation.y = spots[i].face; // face the station behind them
+    crew.forEach((member, i) => {
+      const st = stations[member.station];
+      const chef = KG.people.makeChef(member.look, member.kind);
+      chef.root.position.set(member.spot.x, 0, member.spot.z);
+      chef.root.rotation.y = member.spot.face;
       const hat = new T.Group();
-      hat.add(mesh(new T.CylinderGeometry(0.11, 0.12, 0.16, 12), std(0xf7f4ee, 0.7), 0, 0.16, 0));
-      hat.add(mesh(new T.CylinderGeometry(0.14, 0.14, 0.03, 12), std(0xf7f4ee, 0.7), 0, 0.07, 0));
+      hat.add(mesh(new T.CylinderGeometry(0.11, 0.12, 0.16, 12), std(0xf7f4ee, 0.7), 0, 0.16, 0, false));
+      hat.add(mesh(new T.CylinderGeometry(0.14, 0.14, 0.03, 12), std(0xf7f4ee, 0.7), 0, 0.07, 0, false));
       if (chef.gltf && chef.bones && chef.bones.head) {
         hat.position.set(0, 0.1, 0.01);
         hat.scale.setScalar(0.92);
         chef.bones.head.add(hat);
         if (chef.bones.chest) {
-          const apron = mesh(new T.BoxGeometry(0.28, 0.42, 0.03), std(looks[i].apron, 0.82), 0, -0.08, 0.11);
+          const apron = mesh(new T.BoxGeometry(0.26, 0.4, 0.025), std(member.look.apron, 0.82), 0, -0.08, 0.11, false);
           chef.bones.chest.add(apron);
         }
       } else {
@@ -107,7 +173,7 @@
       chef.root.userData.chefId = st.id;
       KG.scene.add(chef.root, () => K.onChef && K.onChef(st.id));
       chefs.push({ chef, station: st, phase: i * 1.7 });
-      ctx.obstacles.push({ x: spots[i].x, z: spots[i].z, hx: 0.32, hz: 0.32 });
+      ctx.obstacles.push({ x: member.spot.x, z: member.spot.z, hx: 0.32, hz: 0.32 });
     });
 
     const cap = mobile ? 18 : 30;
@@ -121,6 +187,178 @@
     KG.scene.onUpdate(update);
   };
 
+  function dressKitchen(z0, ctx, steel, steelDark) {
+    const wood = KG.textures && KG.textures.crateWood
+      ? new T.MeshStandardMaterial({ map: KG.textures.crateWood(), roughness: 0.78 })
+      : std(0x8a5a32, 0.8);
+    const board = std(0xc4a574, 0.7);
+    const ceramic = std(0xf3efe6, 0.45);
+    const iron = std(0x2c2c30, 0.38, 0.72);
+    const veg = [0xc4452d, 0xd8a03a, 0x6f9a3a, 0xe8dcc0, 0x7a3f8a];
+
+    function crate(x, z, n) {
+      scene.add(mesh(new T.BoxGeometry(0.62, 0.26, 0.44), wood, x, 0.15, z));
+      const count = mobile ? 5 : 8;
+      for (let i = 0; i < count; i++) {
+        const vx = x - 0.2 + (i % 4) * 0.13;
+        const vz = z - 0.1 + Math.floor(i / 4) * 0.16;
+        scene.add(mesh(new T.SphereGeometry(0.06, 8, 6), std(veg[(i + n) % veg.length], 0.55), vx, 0.33, vz, false));
+      }
+    }
+
+    function gasCylinder(x, z) {
+      scene.add(mesh(new T.CylinderGeometry(0.15, 0.16, 0.52, 14), std(0xc4452d, 0.42, 0.15), x, 0.28, z));
+      scene.add(mesh(new T.CylinderGeometry(0.05, 0.05, 0.08, 10), steelDark, x, 0.58, z, false));
+    }
+
+    // Prep benches sit in the visit-camera frame, not only against the far walls.
+    [[-2.55, z0 + 3.55], [2.55, z0 + 3.55]].forEach(([x, z], side) => {
+      scene.add(mesh(new T.BoxGeometry(1.15, 0.88, 2.15), steel, x, 0.44, z));
+      scene.add(mesh(new T.BoxGeometry(1.2, 0.04, 2.2), steelDark, x, 0.9, z, false));
+      ctx.obstacles.push({ x, z, hx: 0.65, hz: 1.12 });
+      scene.add(mesh(new T.BoxGeometry(0.5, 0.04, 0.34), board, x, 0.95, z - 0.72, false));
+      scene.add(mesh(new T.BoxGeometry(0.22, 0.016, 0.04), std(0x2a2a2e, 0.35, 0.7), x + 0.16, 0.98, z - 0.72, false));
+      for (let i = 0; i < 5; i++) {
+        scene.add(mesh(new T.CylinderGeometry(0.14, 0.14, 0.022, 14), ceramic, x - 0.22, 0.96 + i * 0.024, z + 0.08, false));
+      }
+      scene.add(mesh(new T.CylinderGeometry(0.13, 0.11, 0.15, 12), std(0xc45a22, 0.45), x + 0.26, 1.01, z + 0.42, false));
+      scene.add(mesh(new T.CylinderGeometry(0.17, 0.15, 0.08, 14), iron, x + 0.16, 0.97, z - 0.22, false));
+      scene.add(mesh(new T.SphereGeometry(0.1, 10, 8), std(side ? 0xd8a03a : 0xc4452d, 0.55), x - 0.02, 1.02, z - 0.42, false));
+      scene.add(mesh(new T.SphereGeometry(0.09, 10, 8), std(0x3f8a32, 0.55), x + 0.12, 1.01, z - 0.34, false));
+      scene.add(mesh(new T.SphereGeometry(0.08, 10, 8), std(0xf0e2b0, 0.55), x - 0.16, 1.01, z - 0.28, false));
+      scene.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.16, 10), std(0xd4b24a, 0.35, 0.4), x - 0.38, 1.02, z + 0.52, false));
+      scene.add(mesh(new T.BoxGeometry(0.28, 0.12, 0.18), std(0x6f9a3a, 0.55), x + 0.28, 0.99, z + 0.72, false));
+      if (!mobile || side === 0) {
+        scene.add(mesh(new T.CylinderGeometry(0.07, 0.07, 0.16, 10), std(0xc9a227, 0.35, 0.4), x + 0.22, 1.01, z + 0.62, false));
+      }
+    });
+
+    // Wall-side storage still fills the room when the guest looks around.
+    [[-3.85, z0 + 4.55], [3.85, z0 + 4.55]].forEach(([x, z]) => {
+      scene.add(mesh(new T.BoxGeometry(0.7, 1.55, 1.7), steelDark, x, 0.78, z));
+      scene.add(mesh(new T.BoxGeometry(0.74, 0.04, 1.74), steel, x, 1.57, z, false));
+      ctx.obstacles.push({ x, z, hx: 0.42, hz: 0.9 });
+      scene.add(mesh(new T.CylinderGeometry(0.12, 0.11, 0.16, 12), iron, x, 1.68, z - 0.35, false));
+      scene.add(mesh(new T.CylinderGeometry(0.1, 0.1, 0.18, 12), steel, x, 1.69, z + 0.15, false));
+      for (let i = 0; i < 4; i++) {
+        scene.add(mesh(new T.CylinderGeometry(0.11, 0.11, 0.018, 12), ceramic, x, 1.62 + i * 0.02, z + 0.5, false));
+      }
+    });
+
+    crate(-2.15, z0 + 2.05, 0);
+    crate(-1.45, z0 + 2.05, 2);
+    crate(1.55, z0 + 2.15, 1);
+    ctx.obstacles.push({ x: -1.8, z: z0 + 2.05, hx: 0.75, hz: 0.32 }, { x: 1.55, z: z0 + 2.15, hx: 0.4, hz: 0.28 });
+
+    scene.add(mesh(new T.BoxGeometry(0.42, 0.55, 0.28), std(0xd9c7a2, 0.9), 2.35, 0.28, z0 + 2.05));
+    scene.add(mesh(new T.BoxGeometry(0.38, 0.48, 0.26), std(0xcbb892, 0.9), 2.32, 0.26, z0 + 2.42));
+    scene.add(mesh(new T.CylinderGeometry(0.1, 0.1, 0.28, 12), std(0xd4b24a, 0.35, 0.45), 2.05, 0.16, z0 + 1.85, false));
+    scene.add(mesh(new T.CylinderGeometry(0.1, 0.1, 0.28, 12), std(0xb9b3a4, 0.3, 0.7), 2.55, 0.16, z0 + 1.78, false));
+    for (let i = 0; i < 4; i++) {
+      scene.add(mesh(new T.CylinderGeometry(0.13, 0.11, 0.08, 12), std(0xb8733a, 0.7), 2.85, 0.08 + i * 0.08, z0 + 2.35, false));
+    }
+    ctx.obstacles.push({ x: 2.45, z: z0 + 2.15, hx: 0.55, hz: 0.5 });
+
+    gasCylinder(-2.15, z0 + 4.85);
+    gasCylinder(2.15, z0 + 4.85);
+    scene.add(mesh(new T.CylinderGeometry(0.14, 0.13, 0.28, 12), std(0x4a6a88, 0.55), -1.85, 0.16, z0 + 4.55, false));
+    scene.add(mesh(new T.CylinderGeometry(0.12, 0.11, 0.22, 12), std(0x8a8f86, 0.5), 1.9, 0.13, z0 + 4.5, false));
+    for (let i = 0; i < 5; i++) {
+      scene.add(mesh(new T.BoxGeometry(0.42, 0.025, 0.3), steel, -2.85, 0.04 + i * 0.028, z0 + 4.85, false));
+    }
+
+    // Back-wall shelves with pots, plates and masala jars.
+    const shelf = std(0x8d9094, 0.4, 0.55);
+    [-3.15, 0, 3.15].forEach((x, s) => {
+      scene.add(mesh(new T.BoxGeometry(1.7, 0.045, 0.3), shelf, x, 2.02, z0 + 6.88, false));
+      scene.add(mesh(new T.BoxGeometry(1.7, 0.045, 0.3), shelf, x, 2.42, z0 + 6.88, false));
+      scene.add(mesh(new T.BoxGeometry(1.7, 0.045, 0.3), shelf, x, 2.78, z0 + 6.88, false));
+      scene.add(mesh(new T.CylinderGeometry(0.16, 0.14, 0.16, 12), iron, x - 0.45, 2.14, z0 + 6.88, false));
+      scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.2, 12), steel, x - 0.12, 2.16, z0 + 6.88, false));
+      scene.add(mesh(new T.CylinderGeometry(0.14, 0.12, 0.12, 12), std(0xb8733a, 0.65), x + 0.48, 2.12, z0 + 6.88, false));
+      for (let i = 0; i < (mobile ? 4 : 6); i++) {
+        scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.02, 12), ceramic, x + 0.22, 2.07 + i * 0.022, z0 + 6.88, false));
+      }
+      const spices = [0xc45a22, 0xd8b24a, 0x7a9a3a, 0xa33b2a, 0xe8dcc8];
+      spices.slice(0, mobile ? 4 : 5).forEach((col, i) => {
+        scene.add(mesh(new T.CylinderGeometry(0.05, 0.05, 0.14, 8), std(col, 0.4), x - 0.55 + i * 0.14, 2.52, z0 + 6.88, false));
+        scene.add(mesh(new T.CylinderGeometry(0.045, 0.045, 0.12, 8), std(spices[(i + 2) % 5], 0.4), x - 0.5 + i * 0.16, 2.88, z0 + 6.88, false));
+      });
+      if (s === 1) {
+        scene.add(mesh(new T.BoxGeometry(0.28, 0.08, 0.18), std(0x3a2a1c, 0.6), x + 0.5, 2.1, z0 + 6.88, false));
+      }
+    });
+
+    // Side-wall shelves so the tiled walls do not read empty.
+    [-1, 1].forEach((s) => {
+      scene.add(mesh(new T.BoxGeometry(0.28, 0.04, 1.8), shelf, s * 4.28, 1.85, z0 + 3.4, false));
+      scene.add(mesh(new T.BoxGeometry(0.28, 0.04, 1.8), shelf, s * 4.28, 2.28, z0 + 3.4, false));
+      for (let i = 0; i < 4; i++) {
+        scene.add(mesh(new T.CylinderGeometry(0.09, 0.08, 0.12, 10), i % 2 ? iron : steel, s * 4.22, 1.95, z0 + 2.7 + i * 0.38, false));
+        scene.add(mesh(new T.CylinderGeometry(0.045, 0.045, 0.12, 8), std(veg[i], 0.4), s * 4.22, 2.38, z0 + 2.75 + i * 0.36, false));
+      }
+    });
+
+    // Exhaust hoods over the hot line.
+    [-1.25, 1.25].forEach((x) => {
+      scene.add(mesh(new T.BoxGeometry(1.2, 0.1, 0.78), steelDark, x, 2.32, z0 + 5.35, false));
+      scene.add(mesh(new T.BoxGeometry(1.08, 0.34, 0.1), steel, x, 2.52, z0 + 5.7, false));
+      scene.add(mesh(new T.BoxGeometry(0.2, 0.62, 0.2), steelDark, x, 2.95, z0 + 5.72, false));
+    });
+
+    // Working clutter on the back counter, between and beside the stations.
+    [-3.35, -2.55, 2.55, 3.35].forEach((x, n) => {
+      scene.add(mesh(new T.CylinderGeometry(0.15, 0.13, 0.13, 14), n % 2 ? iron : steel, x, 1.01, z0 + 6.15, false));
+      scene.add(mesh(new T.CylinderGeometry(0.16, 0.16, 0.02, 14), steelDark, x, 1.09, z0 + 6.15, false));
+      for (let i = 0; i < 4; i++) {
+        scene.add(mesh(new T.CylinderGeometry(0.1, 0.1, 0.018, 12), ceramic, x + (x < 0 ? 0.32 : -0.32), 0.95 + i * 0.02, z0 + 6.02, false));
+      }
+    });
+    scene.add(mesh(new T.BoxGeometry(0.36, 0.025, 0.24), board, -1.95, 0.95, z0 + 5.95, false));
+    scene.add(mesh(new T.BoxGeometry(0.32, 0.025, 0.22), board, 1.95, 0.95, z0 + 5.95, false));
+    scene.add(mesh(new T.CylinderGeometry(0.08, 0.07, 0.09, 10), std(0xc45a22, 0.45), 2.15, 0.98, z0 + 5.95, false));
+    scene.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.1, 10), std(0xd8b24a, 0.4), -2.15, 0.99, z0 + 6.05, false));
+    [-0.72, 0.72].forEach((x) => {
+      scene.add(mesh(new T.CylinderGeometry(0.12, 0.1, 0.1, 12), iron, x, 0.99, z0 + 6.2, false));
+      scene.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.08, 10), std(0x6f9a3a, 0.5), x + 0.22, 0.98, z0 + 6.05, false));
+      scene.add(mesh(new T.SphereGeometry(0.07, 8, 6), std(0xc4452d, 0.55), x - 0.18, 0.99, z0 + 6.05, false));
+    });
+    scene.add(mesh(new T.BoxGeometry(0.22, 0.16, 0.16), std(0x3f8a32, 0.55), 0, 1.02, z0 + 6.18, false));
+    scene.add(mesh(new T.CylinderGeometry(0.06, 0.05, 0.12, 10), std(0xe8dcc0, 0.5), 0.28, 1.0, z0 + 6.12, false));
+
+    // Hanging rails with ladles, pans and a ticket clip.
+    [-1.55, 1.55].forEach((railX) => {
+      scene.add(mesh(new T.BoxGeometry(1.5, 0.03, 0.03), steelDark, railX, 2.18, z0 + 6.55, false));
+      const hang = mobile ? 3 : 4;
+      for (let i = 0; i < hang; i++) {
+        const x = railX - 0.5 + i * 0.32;
+        scene.add(mesh(new T.CylinderGeometry(0.008, 0.008, 0.28, 6), steel, x, 2.02, z0 + 6.55, false));
+        scene.add(mesh(new T.SphereGeometry(0.045, 8, 6), steel, x, 1.86, z0 + 6.55, false));
+      }
+    });
+    scene.add(mesh(new T.CylinderGeometry(0.16, 0.16, 0.04, 14), iron, -0.55, 1.92, z0 + 6.55, false));
+    scene.add(mesh(new T.CylinderGeometry(0.14, 0.14, 0.04, 14), iron, 0.55, 1.9, z0 + 6.55, false));
+    scene.add(mesh(new T.BoxGeometry(0.7, 0.02, 0.02), steelDark, 0, 2.22, z0 + 6.5, false));
+    for (let i = 0; i < 4; i++) {
+      scene.add(mesh(new T.BoxGeometry(0.1, 0.14, 0.004), std(0xf4efe4, 0.7), -0.24 + i * 0.16, 2.12, z0 + 6.5, false));
+    }
+
+    scene.add(mesh(new T.CylinderGeometry(0.07, 0.07, 0.42, 10), std(0xc4452d, 0.45), -3.95, 1.15, z0 + 5.9, false));
+    scene.add(mesh(new T.BoxGeometry(0.18, 0.18, 0.04), std(0x1d1d22, 0.4), 3.95, 2.05, z0 + 6.4, false));
+    scene.add(mesh(new T.CircleGeometry(0.07, 16), std(0xf4f1ea, 0.4), 3.95, 2.05, z0 + 6.37, false));
+
+    // Pass window ledge facing the hall, with ready plates.
+    scene.add(mesh(new T.BoxGeometry(2.2, 0.06, 0.28), steel, 0, 1.08, z0 + 0.42, false));
+    scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.02, 14), ceramic, -0.4, 1.13, z0 + 0.42, false));
+    scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.02, 14), ceramic, 0.15, 1.13, z0 + 0.42, false));
+    scene.add(mesh(new T.CylinderGeometry(0.05, 0.045, 0.05, 10), std(0xc45a22, 0.4), -0.4, 1.16, z0 + 0.42, false));
+    scene.add(mesh(new T.CylinderGeometry(0.05, 0.045, 0.04, 10), std(0xe8d7a8, 0.5), 0.15, 1.16, z0 + 0.42, false));
+
+    const peel = mesh(new T.BoxGeometry(0.14, 0.02, 0.62), wood, 0.58, 0.03, z0 + 4.7, false);
+    peel.rotation.y = 0.4;
+    scene.add(peel);
+  }
+
   function curryStation(x, z) {
     const g = new T.Group();
     g.position.set(x, 0, z);
@@ -133,7 +371,8 @@
     const ladle = mesh(new T.CylinderGeometry(0.012, 0.012, 0.32, 6), std(0xd0d0d0, 0.3, 0.9), 0.08, 1.22, 0);
     ladle.rotation.z = 0.5;
     g.add(burner, flame, kadhai, gravy, ladle);
-    g.add(mesh(new T.BoxGeometry(0.7, 0.08, 0.45), std(0xb8bcc0, 0.35, 0.7), 0, 2.15, 0.05));
+    g.add(mesh(new T.CylinderGeometry(0.08, 0.07, 0.08, 10), std(0xe8dcc0, 0.5), -0.28, 0.98, 0.12, false));
+    g.add(mesh(new T.CylinderGeometry(0.06, 0.05, 0.07, 10), std(0x6f9a3a, 0.5), 0.26, 0.97, 0.1, false));
     scene.add(g);
     const glow = new T.PointLight(0x6eb6ff, 0.7, 2.2, 2);
     glow.position.set(x, 1.15, z);
@@ -155,7 +394,6 @@
     ember.rotation.x = -Math.PI / 2;
     ember.castShadow = false;
     g.add(body, mouth, ember);
-    // skewers resting on the rim
     for (let i = 0; i < 3; i++) {
       const sk = mesh(new T.CylinderGeometry(0.008, 0.008, 0.55, 5), std(0xc9a36a, 0.7), -0.08 + i * 0.08, 1.28, 0.05);
       sk.rotation.z = 0.15;
@@ -168,7 +406,7 @@
     scene.add(glow);
     return {
       id: 'tandoor', name: 'Iqbal', role: 'Tandoor station',
-      line: 'Fresh Paneer Tikka just going into the tandoor!',
+      line: 'Tandoor garam hai — Paneer Tikka abhi nikal raha hoon.',
       x, y: 1.2, z, flame: ember, glow, kind: 'tandoor',
     };
   }
@@ -184,7 +422,8 @@
     wok.children[0].rotation.x = Math.PI;
     wok.position.set(0, 1.16, 0);
     g.add(burner, flame, wok);
-    g.add(mesh(new T.BoxGeometry(0.75, 0.08, 0.45), std(0xb8bcc0, 0.35, 0.7), 0, 2.15, 0.05));
+    g.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.06, 10), std(0xf0e2b8, 0.55), -0.28, 0.97, 0.12, false));
+    g.add(mesh(new T.BoxGeometry(0.16, 0.04, 0.1), std(0x6f9a3a, 0.6), 0.26, 0.96, 0.08, false));
     scene.add(g);
     const glow = new T.PointLight(0xff9a3a, 1.1, 2.6, 1.8);
     glow.position.set(x, 1.25, z);
@@ -193,6 +432,14 @@
       id: 'wok', name: 'Mei', role: 'Wok station',
       line: 'Hakka Noodles on the wok — high flame, two minutes!',
       x, y: 1.25, z, flame, glow, tool: wok, kind: 'wok',
+    };
+  }
+
+  function prepStation(x, z) {
+    return {
+      id: 'prep', name: 'Farhan', role: 'Prep station',
+      line: 'Sabzi aur marinade ready hai — agli batch ke liye taiyaar.',
+      x, y: 1.15, z, kind: 'prep',
     };
   }
 
@@ -227,7 +474,7 @@
       if (st.kind === 'curry' && st.tool) st.tool.rotation.y = time * 2.2;
       const d = Math.hypot(cam.x - st.x, cam.z - st.z);
       near = Math.max(near, Math.max(0, 1 - d / 4.5));
-      if (Math.random() < dt * (mobile ? 4 : 7)) spawn(st, st.kind === 'tandoor' && Math.random() < 0.45);
+      if (st.kind !== 'prep' && Math.random() < dt * (mobile ? 4 : 7)) spawn(st, st.kind === 'tandoor' && Math.random() < 0.45);
     });
     KG.audio && KG.audio.kitchen && KG.audio.kitchen(near);
 
@@ -238,8 +485,8 @@
       b.sp.position.y += b.vy * dt;
       b.sp.position.z += b.vz * dt;
       const k = b.age / b.life;
-    b.sp.material.opacity = (1 - k) * 0.7;
-    b.sp.scale.setScalar(0.1 + k * 0.18);
+      b.sp.material.opacity = (1 - k) * 0.7;
+      b.sp.scale.setScalar(0.1 + k * 0.18);
       if (k >= 1) { b.life = 0; b.sp.visible = false; }
     });
 
