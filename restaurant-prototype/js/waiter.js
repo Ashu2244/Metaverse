@@ -25,7 +25,113 @@
 
   Wt.name = 'Arjun';
   Wt.init = (h) => (hooks = h || {});
-  Wt.quickChips = ['Best sellers?', 'Veg options?', 'Tandoor menu', 'Book this table'];
+  Wt.quickChips = ['Food Quiz', 'Best sellers?', 'Veg options?', 'Book this table'];
+
+  // ---------------------------------------------------------------------------
+  // Arjun's Food Quiz (3-question mini trivia inside chat)
+  // ---------------------------------------------------------------------------
+  const QUIZ_POOL = [
+    {
+      q: 'Which Kitchen Garden special comes in 12 crispy pieces for ₹170?',
+      opts: ['Special Pakoda', 'Veg Spring Roll', 'Cheese Finger'],
+      ans: 0,
+      win: 'Ekdum sahi! 🧆 Special Pakoda is our crunchy hero.',
+      miss: 'Close! It’s **Kitchen Garden Special Pakoda** (₹170, 12 pc).',
+    },
+    {
+      q: 'What makes our Paneer Tikka get that signature smoky flavour?',
+      opts: ['Microwave', 'Clay Tandoor', 'Boiling'],
+      ans: 1,
+      win: 'Wah ustaad! 🔥 Straight out of our clay tandoor.',
+      miss: 'Arre nahi — it’s charred fresh in the **Clay Tandoor**!',
+    },
+    {
+      q: 'In our menu, how much extra is the Boneless upgrade on non-veg curries & Chinese?',
+      opts: ['₹20 extra', '₹50 extra', '₹100 extra'],
+      ans: 1,
+      win: '10/10 memory! ✅ Boneless is **₹50 extra**.',
+      miss: 'Good guess! It’s **₹50 extra** for boneless.',
+    },
+    {
+      q: 'What tops our Cold Coffee with Ice Cream (₹90)?',
+      opts: ['Vanilla scoop', 'Mint leaf', 'Butter cube'],
+      ans: 0,
+      win: 'Bilkul sahi! 🧋 Thick coffee + creamy **Vanilla scoop**.',
+      miss: 'Haha, no butter! It’s topped with a **Vanilla scoop**.',
+    },
+    {
+      q: 'Which spicy Chinese classic is tossed on high flame in a wok?',
+      opts: ['Hakka Noodles', 'Dal Makhni', 'Raita'],
+      ans: 0,
+      win: 'Chef Mei approves! 🍜 **Hakka Noodles** on high flame!',
+      miss: 'That’s **Hakka Noodles** — pure wok magic!',
+    },
+    {
+      q: 'What is served alongside Kitchen Garden Special Biryani (₹300)?',
+      opts: ['Ketchup', 'Raita', 'Jam'],
+      ans: 1,
+      win: 'Solid foodie! 🍛 Saffron biryani + cool **Raita**.',
+      miss: 'Always **Raita** — biryani’s best friend!',
+    },
+    {
+      q: 'Which sweet is dipped in warm cardamom sugar syrup (2 pc for ₹60)?',
+      opts: ['Kala Jamun', 'Peanut Masala', 'Masala Papad'],
+      ans: 0,
+      win: 'Meetha ho jaye! 🍮 Warm **Kala Jamun** FTW.',
+      miss: 'It’s **Kala Jamun** — 2 pieces for ₹60!',
+    },
+    {
+      q: 'Which flatbread is famous for its flaky, multi-layered swirl?',
+      opts: ['Plain Roti', 'Lacha Parantha', 'Boondi Raita'],
+      ans: 1,
+      win: 'Crunch confirmed! 🫓 **Lacha Parantha** (₹39).',
+      miss: 'That’s **Lacha Parantha** — crispy layered goodness!',
+    },
+  ];
+  let quiz = null; // { list: [...3], idx: 0, score: 0 }
+
+  function startQuiz() {
+    const pool = QUIZ_POOL.slice().sort(() => Math.random() - 0.5).slice(0, 3);
+    quiz = { list: pool, idx: 0, score: 0 };
+    const first = quiz.list[0];
+    return {
+      text: `🎮 **Arjun’s Food Quiz** (3 questions · finish for **+15 Foodie Coins**!)\n\n**Q1/3:** ${first.q}`,
+      chips: first.opts.slice(),
+    };
+  }
+
+  function handleQuizAnswer(raw) {
+    const cur = quiz.list[quiz.idx];
+    const t = norm(raw);
+    const chosen = cur.opts.findIndex((opt) => t === norm(opt) || t.includes(norm(opt)) || norm(opt).includes(t));
+    if (chosen === -1) {
+      return { text: `Tap one of the 3 options for **Q${quiz.idx + 1}/3**: ${cur.q}`, chips: cur.opts.slice() };
+    }
+    const right = chosen === cur.ans;
+    if (right) quiz.score++;
+    const feedback = right ? cur.win : cur.miss;
+    quiz.idx++;
+
+    if (quiz.idx < quiz.list.length) {
+      const next = quiz.list[quiz.idx];
+      return {
+        text: `${feedback}\n\n**Q${quiz.idx + 1}/3:** ${next.q}`,
+        chips: next.opts.slice(),
+      };
+    }
+
+    const finalScore = quiz.score;
+    quiz = null;
+    hooks.awardCoins && hooks.awardCoins(15, "Arjun's Food Quiz");
+    const praise =
+      finalScore === 3 ? '🏆 Full marks, true Kitchen Garden foodie!' :
+      finalScore === 2 ? '😎 Solid score, boss!' :
+      '😄 Taste-testing time! Come hungry next visit.';
+    return {
+      text: `${feedback}\n\n🎉 **Quiz Complete: ${finalScore}/3!**\n${praise}\n**+15 Foodie Coins** added to your wallet!`,
+      chips: ['Food Quiz', 'Best sellers?', 'View my order'],
+    };
+  }
 
   // Curated aliases for popular dishes & common spellings
   const EXTRA_ALIASES = {
@@ -176,6 +282,8 @@
   // ---------------------------------------------------------------------------
   function rules(raw) {
     const text = ' ' + norm(raw) + ' ';
+    if (quiz) return handleQuizAnswer(raw);
+    if (has(text, /\b(food quiz|quiz|trivia|play quiz)\b/)) return startQuiz();
     let dishes = findDishes(raw);
     if (!dishes.length && memory.lastDish && has(text, /\b(it|that|this|same|one more|more)\b/) && !has(text, /\btable\b/)) {
       const q = text.match(new RegExp(`\\b${NUM}\\b`));

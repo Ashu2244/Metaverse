@@ -365,22 +365,162 @@
     });
   }
 
+  // ---- 2.5D Photo-Textured Domed Food Mound ---------------------------------
+  const texLoader = new T.TextureLoader();
+  const photoCache = new Map();
+
+  function getDishTexture(url, onLoad, onError) {
+    if (photoCache.has(url)) {
+      const cached = photoCache.get(url);
+      if (cached) onLoad(cached);
+      else onError && onError();
+      return;
+    }
+    texLoader.load(
+      url,
+      (tex) => {
+        tex.colorSpace = T.SRGBColorSpace;
+        tex.anisotropy = lowEnd ? 4 : 8;
+        tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping;
+        photoCache.set(url, tex);
+        onLoad(tex);
+      },
+      undefined,
+      () => {
+        photoCache.set(url, null);
+        onError && onError();
+      }
+    );
+  }
+
+  /**
+   * Builds a softly domed circular food mound with planar top-down UVs so a real
+   * dish photograph maps distortion-free while having real 3D height & volume.
+   */
+  function createDomeGeometry(radius = 0.114, height = 0.044, rings = 20, segs = 48) {
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+
+    // Centre vertex
+    positions.push(0, height, 0);
+    uvs.push(0.5, 0.5);
+
+    for (let r = 1; r <= rings; r++) {
+      const t = r / rings; // 0..1
+      const rad = radius * t;
+      // Smooth rounded dome with soft edge tuck onto the plate
+      const y = r === rings ? 0 : height * Math.pow(Math.max(0, 1 - t * t), 0.65);
+      for (let s = 0; s < segs; s++) {
+        const a = (s / segs) * Math.PI * 2;
+        const x = Math.cos(a) * rad;
+        const z = Math.sin(a) * rad;
+        positions.push(x, y, z);
+        uvs.push(0.5 + (x / (radius * 2)) * 0.94, 0.5 - (z / (radius * 2)) * 0.94);
+      }
+    }
+
+    // Centre fan
+    for (let s = 0; s < segs; s++) {
+      const next = (s + 1) % segs;
+      indices.push(0, 1 + next, 1 + s);
+    }
+
+    // Outer rings
+    for (let r = 1; r < rings; r++) {
+      const rowA = 1 + (r - 1) * segs;
+      const rowB = 1 + r * segs;
+      for (let s = 0; s < segs; s++) {
+        const next = (s + 1) % segs;
+        indices.push(rowA + s, rowA + next, rowB + next);
+        indices.push(rowA + s, rowB + next, rowB + s);
+      }
+    }
+
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  const DOME_GEO_PLATE = createDomeGeometry(0.114, 0.044, 18, 48);
+  const DOME_GEO_TALL = createDomeGeometry(0.098, 0.056, 18, 48);
+
+  function createPhotoDish(dish, url, fallbackBuilder) {
+    const g = new T.Group();
+    const isTall = dish.id === 'cold-coffee' || dish.id === 'plain-cold-coffee' || dish.category === 'Beverages';
+    const radius = isTall ? 0.098 : 0.114;
+
+    // Soft matte base disc under the mound so side edges look grounded on the plate
+    const base = new T.Mesh(
+      new T.CylinderGeometry(radius * 0.99, radius * 1.02, 0.008, 40),
+      new T.MeshStandardMaterial({ color: 0x2b1d12, roughness: 0.78, metalness: 0.02 })
+    );
+    base.position.y = 0.004;
+    base.receiveShadow = true;
+    base.castShadow = true;
+
+    const domeMat = new T.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.45,
+      metalness: 0.05,
+    });
+    const dome = new T.Mesh((isTall ? DOME_GEO_TALL : DOME_GEO_PLATE).clone(), domeMat);
+    dome.position.y = 0.006;
+    dome.castShadow = true;
+    dome.receiveShadow = true;
+
+    g.add(base, dome);
+
+    // Subtle fresh garnish leaves around the outer edge for savoury hot dishes
+    if (dish.hot && dish.category !== 'Sweets' && dish.category !== 'Beverages') {
+      g.add(garnishLeaves(5, radius * 0.88, 0.018, 0x2f8f34));
+    }
+
+    getDishTexture(
+      url,
+      (tex) => {
+        domeMat.map = tex;
+        domeMat.needsUpdate = true;
+      },
+      () => {
+        if (!fallbackBuilder) return;
+        g.clear();
+        g.add(fallbackBuilder());
+      }
+    );
+
+    return g;
+  }
+
   F.create = function (id) {
     const dish = KG.menuById[id];
     const build = BUILDERS[id];
+    const imgUrl = dish && (dish.image || dish.imageUrl);
     const g = new T.Group();
     g.name = 'dish:' + id;
-    const procedural = build ? build() : new T.Group();
-    g.add(procedural);
+
+    // Tier 2: 2.5D photo-textured dome (or Tier 3: procedural fallback if no image)
+    const initial = imgUrl ? createPhotoDish(dish, imgUrl, build) : build ? build() : new T.Group();
+    g.add(initial);
+
+    // Tier 1 (highest priority): GLB model hot-swap when glbUrl is configured
     if (dish && dish.glbUrl && T.GLTFLoader) {
       const loader = new T.GLTFLoader();
-      loader.load(dish.glbUrl, (gltf) => {
-        const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
-        if (!model) return;
-        fitFoodModel(model);
-        g.remove(procedural);
-        g.add(model);
-      }, undefined, () => { /* keep the procedural plate */ });
+      loader.load(
+        dish.glbUrl,
+        (gltf) => {
+          const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (!model) return;
+          fitFoodModel(model);
+          g.remove(initial);
+          g.add(model);
+        },
+        undefined,
+        () => { /* keep photo mound or procedural plate */ }
+      );
     }
     return g;
   };

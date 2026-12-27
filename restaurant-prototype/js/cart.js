@@ -197,6 +197,15 @@
     save();
   };
 
+  /** Add bonus Foodie Coins (used by Tandoor Tap & Arjun's Food Quiz). */
+  E.addCoins = function (amount) {
+    const n = Math.max(0, Math.round(Number(amount) || 0));
+    if (!n) return E.snapshot();
+    state.coins += n;
+    save();
+    return E.snapshot();
+  };
+
   E.foundCoins = () => (state.foundCoins || []).slice();
 
   /** Hide-and-seek coin. Awards +20 once. */

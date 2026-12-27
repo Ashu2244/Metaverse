@@ -72,6 +72,12 @@
       openMenu: (cat) => U.openMenu(cat),
       bookTable: () => U.openCart({ booking: true }),
       seatedTable: () => state.seated,
+      awardCoins: (amount, label) => {
+        if (!KG.engage || !KG.engage.addCoins) return;
+        KG.engage.addCoins(amount);
+        toast(`${label || 'Bonus'} · +${amount} Foodie Coins`, false);
+        KG.audio && KG.audio.chime && KG.audio.chime(true);
+      },
     });
   };
 
@@ -548,6 +554,7 @@
   }
 
   U.closeTop = function () {
+    if (isOpen('#game-modal')) return closeGame(), true;
     if (isOpen('#wheel-modal')) return closeWheel(), true;
     if (isOpen('#ar-modal')) return closeAR(), true;
     if (isOpen('#reward-modal')) return closeReward(), true;
@@ -567,6 +574,7 @@
     closeDiner();
     closeReward();
     closeWheel();
+    closeGame();
     closeAR();
     closeStats();
     closeExplore();
@@ -783,6 +791,13 @@
     $('#wheel-spin').addEventListener('click', spinWheel);
     $('#wheel-close').addEventListener('click', closeWheel);
     $('#wheel-scrim').addEventListener('click', closeWheel);
+    $('#play-btn').addEventListener('click', openGame);
+    $('#explore-play').addEventListener('click', () => { closeExplore(); openGame(); });
+    $('#game-close').addEventListener('click', closeGame);
+    $('#game-scrim').addEventListener('click', closeGame);
+    $('#game-done-btn').addEventListener('click', closeGame);
+    $('#game-start-btn').addEventListener('click', startGame);
+    $('#game-again-btn').addEventListener('click', startGame);
     if (new URLSearchParams(location.search).get('stats') === '1') openStats();
   }
 
@@ -857,6 +872,188 @@
   function closeWheel() {
     $('#wheel-modal').hidden = true;
     $('#wheel-scrim').hidden = true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tandoor Tap — 20-second Arcade Catcher Mini-Game
+  // ---------------------------------------------------------------------------
+  const BEST_KEY = 'kg-tandoor-best';
+  const GAME_ITEMS = [
+    { emoji: '🍢', pts: 10, kind: 'good', label: 'Paneer Tikka' },
+    { emoji: '🍛', pts: 10, kind: 'good', label: 'Biryani' },
+    { emoji: '🍜', pts: 10, kind: 'good', label: 'Hakka Noodles' },
+    { emoji: '🧋', pts: 10, kind: 'good', label: 'Cold Coffee' },
+    { emoji: '🪙', pts: 25, kind: 'coin', label: 'Golden Coin' },
+    { emoji: '🔥', pts: -10, kind: 'bad', label: 'Burnt Coal' },
+    { emoji: '🌶️', pts: -10, kind: 'bad', label: 'Extra-Hot Chilli' },
+  ];
+  let gameRAF = null;
+  let gameSpawnT = 0;
+  let gameActive = false;
+  let gameScore = 0;
+  let gameTimeLeft = 20;
+  let gameLastTs = 0;
+  let activeDrops = [];
+
+  const getBestScore = () => {
+    try { return parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0; } catch (e) { return 0; }
+  };
+  const setBestScore = (v) => {
+    try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) { /* private mode */ }
+  };
+
+  function clearDrops() {
+    activeDrops.forEach((d) => d.el.remove());
+    activeDrops = [];
+  }
+
+  function openGame() {
+    closeExplore();
+    closeChat();
+    closeMenu();
+    closeCart();
+    stopGameLoop();
+    clearDrops();
+    gameScore = 0;
+    gameTimeLeft = 20;
+    $('#game-score').textContent = '0';
+    $('#game-time').textContent = '20s';
+    $('#game-best').textContent = String(getBestScore());
+    $('#game-start').hidden = false;
+    $('#game-over').hidden = true;
+    $('#game-modal').hidden = false;
+    $('#game-scrim').hidden = false;
+  }
+
+  function closeGame() {
+    stopGameLoop();
+    clearDrops();
+    $('#game-modal').hidden = true;
+    $('#game-scrim').hidden = true;
+  }
+
+  function stopGameLoop() {
+    gameActive = false;
+    if (gameRAF) { cancelAnimationFrame(gameRAF); gameRAF = null; }
+  }
+
+  function showGamePop(x, y, text, cls) {
+    const p = document.createElement('span');
+    p.className = 'game-pop' + (cls ? ' ' + cls : '');
+    p.textContent = text;
+    p.style.left = x + 'px';
+    p.style.top = y + 'px';
+    $('#game-arena').appendChild(p);
+    setTimeout(() => p.remove(), 680);
+  }
+
+  function spawnDrop() {
+    const arena = $('#game-arena');
+    const w = arena.clientWidth || 320;
+    const r = Math.random();
+    let spec;
+    if (r < 0.12) spec = GAME_ITEMS[4]; // Golden Coin (12%)
+    else if (r < 0.36) spec = GAME_ITEMS[5 + Math.floor(Math.random() * 2)]; // Hazards (24%)
+    else spec = GAME_ITEMS[Math.floor(Math.random() * 4)]; // Tasty dishes (64%)
+
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'game-item' + (spec.kind === 'bad' ? ' bad' : spec.kind === 'coin' ? ' coin' : '');
+    el.textContent = spec.emoji;
+    el.setAttribute('aria-label', spec.label);
+    const x = 36 + Math.random() * Math.max(40, w - 72);
+    el.style.left = x + 'px';
+    const drop = { el, x, y: -52, speed: 120 + Math.random() * 110, spec, hit: false };
+
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (!gameActive || drop.hit) return;
+      drop.hit = true;
+      gameScore = Math.max(0, gameScore + spec.pts);
+      $('#game-score').textContent = String(gameScore);
+      showGamePop(drop.x, Math.max(24, drop.y + 26), spec.pts > 0 ? `+${spec.pts}` : String(spec.pts), spec.kind === 'bad' ? 'neg' : spec.kind === 'coin' ? 'coin' : '');
+      if (spec.kind === 'bad') {
+        arena.classList.remove('shake');
+        void arena.offsetWidth;
+        arena.classList.add('shake');
+        try { navigator.vibrate && navigator.vibrate(40); } catch (err) { /* unsupported */ }
+      }
+      el.remove();
+    });
+
+    arena.appendChild(el);
+    activeDrops.push(drop);
+  }
+
+  function startGame() {
+    stopGameLoop();
+    clearDrops();
+    gameScore = 0;
+    gameTimeLeft = 20;
+    gameSpawnT = 0.1;
+    gameActive = true;
+    gameLastTs = performance.now();
+    $('#game-score').textContent = '0';
+    $('#game-time').textContent = '20s';
+    $('#game-best').textContent = String(getBestScore());
+    $('#game-start').hidden = true;
+    $('#game-over').hidden = true;
+    gameRAF = requestAnimationFrame(tickGame);
+  }
+
+  function tickGame(ts) {
+    if (!gameActive) return;
+    const dt = Math.min(0.08, (ts - gameLastTs) / 1000);
+    gameLastTs = ts;
+    gameTimeLeft = Math.max(0, gameTimeLeft - dt);
+    $('#game-time').textContent = Math.ceil(gameTimeLeft) + 's';
+
+    gameSpawnT -= dt;
+    if (gameSpawnT <= 0) {
+      spawnDrop();
+      gameSpawnT = Math.max(0.32, 0.62 - (20 - gameTimeLeft) * 0.012);
+    }
+
+    const h = ($('#game-arena').clientHeight || 360) + 60;
+    for (let i = activeDrops.length - 1; i >= 0; i--) {
+      const d = activeDrops[i];
+      if (d.hit) { activeDrops.splice(i, 1); continue; }
+      d.y += d.speed * dt;
+      d.el.style.transform = `translate3d(0, ${d.y}px, 0)`;
+      if (d.y > h) {
+        d.el.remove();
+        activeDrops.splice(i, 1);
+      }
+    }
+
+    if (gameTimeLeft <= 0) {
+      finishGame();
+      return;
+    }
+    gameRAF = requestAnimationFrame(tickGame);
+  }
+
+  function finishGame() {
+    stopGameLoop();
+    clearDrops();
+    const prevBest = getBestScore();
+    const isNew = gameScore > prevBest;
+    const best = isNew ? gameScore : prevBest;
+    if (isNew) setBestScore(best);
+    $('#game-best').textContent = String(best);
+
+    // Balanced conversion: 0 coins if score is 0, else +10 to +50 Foodie Coins
+    const coins = gameScore <= 0 ? 0 : Math.min(50, Math.max(10, Math.round(gameScore / 4)));
+    if (coins > 0 && KG.engage && KG.engage.addCoins) {
+      KG.engage.addCoins(coins);
+      toast(`Tandoor Tap · +${coins} Foodie Coins`, false);
+    }
+    KG.audio && KG.audio.chime && KG.audio.chime(coins >= 30);
+
+    $('#game-final-score').textContent = `${gameScore} pts`;
+    $('#game-coins-earned').textContent = coins > 0 ? `+${coins} Foodie Coins` : 'Try again for coins!';
+    $('#game-best-note').textContent = isNew && gameScore > 0 ? '🏆 New personal best!' : `Best score: ${best} pts`;
+    $('#game-over').hidden = false;
   }
   function spinWheel() {
     if (wheelTurning || !KG.engage || !KG.engage.canSpin()) return;
