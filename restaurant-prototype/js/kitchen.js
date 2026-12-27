@@ -458,6 +458,12 @@
   // Live "Upcoming Orders" Kitchen Display System (KDS) TV Screen
   // ---------------------------------------------------------------------------
   let kdsCanvas, kdsCtx, kdsTex, kdsTick = 0;
+  let kdsCafe = null;
+
+  K.setCafe = function (cafe) {
+    kdsCafe = cafe || null;
+    if (kdsCtx) renderKDS();
+  };
 
   function buildOrderTV(z0, steelDark) {
     kdsCanvas = document.createElement('canvas');
@@ -495,6 +501,10 @@
     const W = 640, H = 360;
     kdsTick++;
 
+    const activeCafe = kdsCafe || (KG.getActiveCafe && KG.getActiveCafe());
+    const cafeTitle = activeCafe ? activeCafe.name.toUpperCase() : 'KITCHEN GARDEN';
+    const shortTitle = cafeTitle.length > 22 ? cafeTitle.slice(0, 20) + '…' : cafeTitle;
+
     ctx.fillStyle = '#0f1318';
     ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#1b222c';
@@ -502,10 +512,10 @@
     ctx.fillStyle = '#5ee67d';
     ctx.beginPath(); ctx.arc(28, 28, 7, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#fbf6ea';
-    ctx.font = 'bold 24px Poppins, Arial, sans-serif';
+    ctx.font = 'bold 21px Poppins, Arial, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('LIVE KITCHEN · UPCOMING ORDERS', 48, 29);
+    ctx.fillText(`${shortTitle} · LIVE KITCHEN`, 48, 29);
 
     const now = new Date();
     const hh = String(now.getHours() % 12 || 12).padStart(2, '0');
@@ -532,11 +542,13 @@
     }
 
     const cycle = kdsTick % 3;
+    const pool = activeCafe && activeCafe.dishes && activeCafe.dishes.length ? activeCafe.dishes : [];
+    const dName = (idx, fallback) => (pool[idx % Math.max(1, pool.length)] ? (pool[idx % pool.length].short || pool[idx % pool.length].name) : fallback);
     rows.push(
-      { id: '#104', loc: 'Table 4', items: 'Paneer Tikka', status: cycle === 0 ? 'Preparing' : cycle === 1 ? 'On Fire' : 'Ready', color: cycle === 2 ? '#5ee67d' : '#ffae42' },
-      { id: '#105', loc: 'Table 2', items: 'Hakka Noodles + Cold Coffee', status: cycle === 2 ? 'Preparing' : 'Queued', color: cycle === 2 ? '#ffae42' : '#8fb7ff' },
-      { id: '#106', loc: 'Takeaway', items: 'Special Biryani (Raita)', status: 'Ready', color: '#5ee67d' },
-      { id: '#107', loc: 'Table 7', items: 'Dal Makhni + Butter Naan', status: 'Queued', color: '#8fb7ff' }
+      { id: '#104', loc: 'Table 4', items: dName(0, 'Paneer Tikka'), status: cycle === 0 ? 'Preparing' : cycle === 1 ? 'On Fire' : 'Ready', color: cycle === 2 ? '#5ee67d' : '#ffae42' },
+      { id: '#105', loc: 'Table 2', items: `${dName(1, 'Hakka Noodles')} + ${dName(4, 'Cold Coffee')}`, status: cycle === 2 ? 'Preparing' : 'Queued', color: cycle === 2 ? '#ffae42' : '#8fb7ff' },
+      { id: '#106', loc: 'Takeaway', items: dName(2, 'Special Biryani'), status: 'Ready', color: '#5ee67d' },
+      { id: '#107', loc: 'Table 7', items: dName(3, 'Dal Makhni'), status: 'Queued', color: '#8fb7ff' }
     );
 
     const visible = rows.slice(0, 4);

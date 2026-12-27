@@ -72,6 +72,9 @@
           // Heavy 1k textures and plant models keep loading after the room is visible.
           const heavy = KG.assets && KG.assets.load(() => {});
           await KG.scene.init($('#stage'), sceneCallbacks());
+          const activeCafe = KG.getActiveCafe && KG.getActiveCafe();
+          if (activeCafe && KG.scene.applyCafeTheme) KG.scene.applyCafeTheme(activeCafe.theme, activeCafe.id);
+          if (activeCafe && KG.kitchen && KG.kitchen.setCafe) KG.kitchen.setCafe(activeCafe);
           if (heavy && heavy.then) {
             heavy.then(() => KG.scene.upgradeFromAssets && KG.scene.upgradeFromAssets())
               .catch((err) => console.warn('Background textures skipped.', err));

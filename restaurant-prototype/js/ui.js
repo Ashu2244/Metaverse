@@ -248,6 +248,7 @@
 
   U.openHub = function () {
     U.closeAll();
+    U.setKitchen(false);
     renderHub();
     const hub = $('#hub');
     if (hub) {
@@ -283,7 +284,7 @@
         const subText = [d.sub || d.category, ...tags].filter(Boolean).join(' · ');
         const tag = d.has3d ? 'button' : 'div';
         const thumb = d.image
-          ? `<span class="dish-thumb"><img src="${esc(d.image)}" alt="${esc(d.name)}" loading="lazy" decoding="async" onerror="this.parentElement.innerHTML='${d.emoji}'" /></span>`
+          ? `<span class="dish-thumb"><img src="${esc(d.image)}?v=5.3.0" alt="${esc(d.name)}" loading="lazy" decoding="async" onerror="this.parentElement.innerHTML='${d.emoji}'" /></span>`
           : `<span class="dish-emoji" aria-hidden="true">${d.emoji}</span>`;
         return `
       <li class="dish${state.onPlate === d.id ? ' on' : ''}${d.has3d ? ' has-3d' : ''}" data-id="${d.id}">
@@ -302,7 +303,8 @@
       .join('');
     const foot = $('#menu-foot');
     if (foot) {
-      foot.textContent = `${items.length} dish${items.length === 1 ? '' : 'es'} · 🟢 veg 🔴 non-veg · Boneless ₹50 extra`;
+      const isKG = !KG.activeCafeId || KG.activeCafeId === 'kitchen-garden';
+      foot.textContent = `${items.length} dish${items.length === 1 ? '' : 'es'} · 🟢 veg 🔴 non-veg${isKG ? ' · Boneless ₹50 extra' : ''}`;
     }
   }
 
@@ -430,7 +432,7 @@
           .map(
             (l) => `
         <li data-id="${l.key || l.id}">
-          <span class="cl-emoji" aria-hidden="true">${l.image ? `<img src="${esc(l.image)}" alt="${esc(l.displayName || l.name)}" loading="lazy" decoding="async" onerror="this.parentElement.textContent='${l.emoji}'" />` : l.emoji}</span>
+          <span class="cl-emoji" aria-hidden="true">${l.image ? `<img src="${esc(l.image)}?v=5.3.0" alt="${esc(l.displayName || l.name)}" loading="lazy" decoding="async" onerror="this.parentElement.textContent='${l.emoji}'" />` : l.emoji}</span>
           <span class="cl-info"><b>${esc(l.displayName || l.name)}</b><small>${f(l.price)}${!l.variant && l.unit ? ` · ${esc(l.unit)}` : ''}</small></span>
           <span class="stepper">
             <button type="button" data-act="minus" aria-label="One less ${esc(l.displayName || l.name)}">−</button>

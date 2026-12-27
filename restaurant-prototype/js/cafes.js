@@ -289,9 +289,14 @@
     const backName = document.querySelector('#home-btn .back-name');
     if (backName) backName.textContent = 'All Cafes';
 
-    // Update 3D room theme if scene is already initialized
+    // Update 3D room architectural interior + props if scene is already initialized
     if (KG.scene && KG.scene.applyCafeTheme) {
-      KG.scene.applyCafeTheme(cafe.theme);
+      KG.scene.applyCafeTheme(cafe.theme, cafe.id);
+    }
+
+    // Update the Live Kitchen / Wall TV KDS screen with this cafe's name & menu
+    if (KG.kitchen && KG.kitchen.setCafe) {
+      KG.kitchen.setCafe(cafe);
     }
 
     // Refresh UI overlays (menu, cart, partner links, waiter)
