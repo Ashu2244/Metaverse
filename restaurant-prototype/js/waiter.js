@@ -16,8 +16,8 @@
  * ========================================================================== */
 (function () {
   const Wt = (KG.waiter = {});
-  const menu = KG.menu;
-  const byId = KG.menuById;
+  let menu = KG.menu;
+  let byId = KG.menuById;
   const f = KG.formatINR;
   let hooks = {};
   const memory = { lastDish: null };
@@ -164,7 +164,10 @@
 
   // Pre-build search phrases sorted longest-first so "Paneer Tikka Butter Masala"
   // matches before "Paneer Tikka".
-  const SEARCH_INDEX = (() => {
+  let SEARCH_INDEX = [];
+  function rebuildIndex() {
+    menu = KG.menu;
+    byId = KG.menuById;
     const entries = [];
     menu.forEach((d) => {
       const names = new Set([d.name.toLowerCase(), (d.short || '').toLowerCase()]);
@@ -174,8 +177,15 @@
         if (clean.length >= 3) entries.push({ id: d.id, phrase: clean, len: clean.length });
       });
     });
-    return entries.sort((a, b) => b.len - a.len);
-  })();
+    SEARCH_INDEX = entries.sort((a, b) => b.len - a.len);
+  }
+  rebuildIndex();
+  Wt.refresh = function () {
+    memory.lastDish = null;
+    quiz = null;
+    history.length = 0;
+    rebuildIndex();
+  };
 
   const NUMBER_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ek: 1, do: 2, teen: 3, char: 4 };
   const NUM = '(\\d+|a|an|one|two|three|four|five|six|ek|do|teen|char)';
@@ -510,8 +520,11 @@ Keep replies under 70 words.`;
     return rules(text);
   };
 
-  Wt.greeting = () => ({
-    text: `Namaste! 🙏 I'm ${Wt.name}, your waiter. I know all ${menu.length} dishes on the Kitchen Garden menu — ask for prices, Half/Full options, or tap a glowing table to preview 3D dishes on your plate.`,
-    chips: Wt.quickChips,
-  });
+  Wt.greeting = () => {
+    const cafe = KG.getActiveCafe && KG.getActiveCafe();
+    return {
+      text: (cafe && cafe.waiterGreeting) || `Namaste! 🙏 I'm ${Wt.name}, your waiter. Ask me about our ${(KG.menu || []).length} dishes or tap a glowing table to preview 3D dishes.`,
+      chips: Wt.quickChips,
+    };
+  };
 })();

@@ -1414,6 +1414,31 @@
 
   S.currentDishId = () => (seated && seated.dishId) || null;
 
+  /**
+   * Shift room lighting, backdrop, fog & accent materials to match the active
+   * Indiranagar cafe theme (or restore original Kitchen Garden look).
+   */
+  S.applyCafeTheme = function (theme) {
+    if (!theme || !scene) return;
+    if (theme.bg) {
+      scene.background = new T.Color(theme.bg);
+      if (scene.fog) scene.fog.color.set(theme.bg);
+    }
+    if (M.grassWall && theme.wall) {
+      M.grassWall.color.set(theme.mood === 'kitchen-garden' ? 0xffffff : theme.wall);
+    }
+    if (M.marble && theme.floor) {
+      M.marble.color.set(theme.mood === 'kitchen-garden' ? 0xffffff : theme.floor);
+    }
+    if (M.velvet && theme.primary) {
+      M.velvet.color.set(theme.mood === 'kitchen-garden' ? 0xc41838 : theme.primary);
+    }
+    if (M.greyBoards && theme.accent) {
+      M.greyBoards.color.set(theme.mood === 'kitchen-garden' ? 0xffffff : theme.accent);
+    }
+    if (renderer) renderer.shadowMap.needsUpdate = true;
+  };
+
   /** Swap canvas materials and placeholder plants once the background files arrive. */
   S.upgradeFromAssets = function () {
     richMats.forEach(({ mat, maps, extra }) => applyRich(mat, maps, extra));

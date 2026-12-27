@@ -145,15 +145,26 @@
     swiggyClicks: 0,
     dineoutClicks: 0,
     whatsappClicks: 0,
+    mapsClicks: 0,
     coins: 0,
     kitchen: false,
     guest: false,
     dish: false,
     rewardSeen: false,
     foundCoins: [],
+    visitedCafes: [],
+    byCafe: {},
     wheelSpun: false,
     wheelPrize: '',
   });
+
+  function ensureCafeStats(cafeId) {
+    state.byCafe = state.byCafe || {};
+    if (!state.byCafe[cafeId]) {
+      state.byCafe[cafeId] = { visits: 0, dishViews: 0, zomatoClicks: 0, swiggyClicks: 0, dineoutClicks: 0, whatsappClicks: 0, mapsClicks: 0 };
+    }
+    return state.byCafe[cafeId];
+  }
 
   function load() {
     try {
@@ -178,9 +189,28 @@
   E.track = function (key) {
     if (!(key in blank()) || typeof state[key] !== 'number') return E.snapshot();
     state[key] += 1;
+    const cid = KG.activeCafeId || 'kitchen-garden';
+    const cs = ensureCafeStats(cid);
+    if (key in cs) cs[key] += 1;
     save();
     return E.snapshot();
   };
+
+  /** Enter a cafe: tracks per-cafe visit & awards +15 bonus coins first time! */
+  E.visitCafe = function (cafeId) {
+    state.visitedCafes = state.visitedCafes || [];
+    const fresh = !state.visitedCafes.includes(cafeId);
+    let bonus = 0;
+    if (fresh) {
+      state.visitedCafes.push(cafeId);
+      bonus = (KG.hub && KG.hub.visitBonusCoins) || 15;
+      state.coins += bonus;
+    }
+    save();
+    return { fresh, bonus, snapshot: E.snapshot() };
+  };
+
+  E.hasVisitedCafe = (cafeId) => (state.visitedCafes || []).includes(cafeId);
 
   /** Mark a challenge step once. Returns { fresh, justFinished, coins }. */
   E.complete = function (step) {
@@ -243,7 +273,12 @@
   };
 
   E.partnerUrl = function (kind) {
-    const map = { zomato: KG.config.zomatoUrl, swiggy: KG.config.swiggyUrl, dineout: KG.config.dineoutUrl };
+    const map = {
+      zomato: KG.config.zomatoUrl,
+      swiggy: KG.config.swiggyUrl,
+      dineout: KG.config.dineoutUrl,
+      maps: KG.config.mapsUrl,
+    };
     return map[kind] || '';
   };
 })();

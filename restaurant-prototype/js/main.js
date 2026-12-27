@@ -23,7 +23,10 @@
     bindHome();
     bindView();
     bindJoystick();
-    if (KG.wantOpen) open();
+    if (KG.wantHub) {
+      KG.wantHub = false;
+      KG.ui.openHub();
+    } else if (KG.wantOpen) open();
   }
 
   // ---------------------------------------------------------------------------
@@ -101,6 +104,18 @@
     }
   }
 
+  function enterCafe(cafeId) {
+    if (cafeId && KG.setActiveCafe) KG.setActiveCafe(cafeId);
+    open();
+    const visit = KG.engage && KG.engage.visitCafe && KG.engage.visitCafe(KG.activeCafeId);
+    if (visit && visit.fresh && visit.bonus > 0) {
+      setTimeout(() => {
+        KG.audio && KG.audio.chime && KG.audio.chime(true);
+        showHint(`Welcome to ${KG.config.restaurantName}! +${visit.bonus} Foodie Coins bonus`);
+      }, 1200);
+    }
+  }
+
   function enterScene(first) {
     setSound(true);
     KG.engage && KG.engage.track('visits');
@@ -110,7 +125,7 @@
     showHint(HINTS.orbit);
     setTimeout(() => {
       KG.people.waiter.wave();
-      KG.people.waiter.say(first ? 'Namaste! 🙏 Pick any glowing table to sit down' : 'Welcome back! 🙏', 4.5);
+      KG.people.waiter.say(first ? `Welcome to ${KG.config.restaurantName}! 🙏 Tap a glowing table to sit` : `Welcome back to ${KG.config.restaurantName}! 🙏`, 4.5);
     }, first ? 2600 : 1600);
   }
 
@@ -160,7 +175,9 @@
   // 3D view controls
   // ---------------------------------------------------------------------------
   function bindView() {
-    $('#home-btn').addEventListener('click', close);
+    $('#home-btn').addEventListener('click', () => {
+      KG.ui.openHub && KG.ui.openHub();
+    });
     document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
     $('#sound-btn').addEventListener('click', () => setSound(!KG.audio.isPlaying()));
     window.addEventListener('keydown', (e) => {
@@ -223,5 +240,5 @@
     pad.addEventListener('pointercancel', end);
   }
 
-  KG.main = { start, open, ready: false };
+  KG.main = { start, open, enterCafe, openHub: () => KG.ui.openHub(), ready: false };
 })();

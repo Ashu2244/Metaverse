@@ -58,6 +58,8 @@
     $('#zomato-btn').addEventListener('click', () => openPartner('zomato', 'zomatoClicks'));
     $('#swiggy-btn').addEventListener('click', () => openPartner('swiggy', 'swiggyClicks'));
     $('#dineout-btn').addEventListener('click', () => openPartner('dineout', 'dineoutClicks'));
+    $('#maps-btn').addEventListener('click', () => openPartner('maps', 'mapsClicks'));
+    $('#hub-close').addEventListener('click', () => U.closeHub());
     $('#bk-minus').addEventListener('click', () => setGuests(guests() - 1));
     $('#bk-plus').addEventListener('click', () => setGuests(guests() + 1));
     $('#bk-date').min = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -191,6 +193,74 @@
       return `<button type="button" role="tab" data-cat="${esc(c)}" class="${on ? 'on' : ''}" aria-selected="${on}">${esc(c)}</button>`;
     }).join('');
   }
+
+  /** Called by KG.setActiveCafe() whenever the user enters a different cafe. */
+  U.onCafeChanged = function (cafe) {
+    state.menuCategory = cafe.id === 'kitchen-garden' ? '3D Specials' : 'All';
+    state.menuSearch = '';
+    state.menuDiet = 'all';
+    state.chatStarted = false;
+    const searchEl = $('#menu-search');
+    if (searchEl) searchEl.value = '';
+    const logEl = $('#chat-log');
+    if (logEl) logEl.innerHTML = '';
+    renderTabs();
+    renderMenuItems();
+    renderCart();
+    renderHub();
+  };
+
+  /** Render the Indiranagar 3D Food Street hub grid. */
+  function renderHub() {
+    const grid = $('#hub-grid');
+    if (!grid || !KG.cafes) return;
+    const snap = KG.engage ? KG.engage.snapshot() : { coins: 0 };
+    const coinsEl = $('#hub-coins');
+    if (coinsEl) coinsEl.textContent = `${snap.coins} Foodie Coins`;
+    grid.innerHTML = KG.cafes
+      .map((c) => {
+        const visited = KG.engage && KG.engage.hasVisitedCafe && KG.engage.hasVisitedCafe(c.id);
+        const bonus = (KG.hub && KG.hub.visitBonusCoins) || 15;
+        return `
+      <article class="cafe-card" style="--cafe-color:${esc(c.theme.primary || '#f6c65b')}">
+        <div class="cafe-top">
+          <span class="cafe-badge">${c.emoji} ${esc(c.category)}</span>
+          <span class="cafe-visit${visited ? ' done' : ''}">${visited ? '✓ Visited' : `+${bonus} coins`}</span>
+        </div>
+        <h3>${esc(c.name)}</h3>
+        <p class="cafe-meta">${esc(c.area)} · ${c.dishes.length} signature items</p>
+        <p class="cafe-cost">${esc(c.costForTwo)} for two</p>
+        <div class="cafe-actions">
+          <button type="button" class="cafe-enter" data-enter-cafe="${esc(c.id)}">Enter 3D →</button>
+          <a class="cafe-map" href="${esc(c.links.maps || '#')}" target="_blank" rel="noopener" aria-label="Open ${esc(c.name)} in Google Maps">📍</a>
+        </div>
+      </article>`;
+      })
+      .join('');
+    grid.querySelectorAll('[data-enter-cafe]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cid = btn.dataset.enterCafe;
+        U.closeHub();
+        KG.main && KG.main.enterCafe && KG.main.enterCafe(cid);
+      });
+    });
+  }
+
+  U.openHub = function () {
+    U.closeAll();
+    renderHub();
+    const hub = $('#hub');
+    if (hub) {
+      hub.hidden = false;
+      hub.scrollTop = 0;
+    }
+    window.scrollTo(0, 0);
+  };
+
+  U.closeHub = function () {
+    const hub = $('#hub');
+    if (hub) hub.hidden = true;
+  };
 
   function renderMenuItems() {
     const list = $('#menu-list');
@@ -831,15 +901,24 @@
   function openStats() {
     const snap = KG.engage.snapshot();
     const rows = [
-      ['3D visits', snap.visits],
-      ['Dish views', snap.dishViews],
+      ['Shared Foodie Coins', `${snap.coins} coins`],
+      ['Total 3D visits', snap.visits],
+      ['Total dish views', snap.dishViews],
       ['Zomato clicks', snap.zomatoClicks],
       ['Swiggy clicks', snap.swiggyClicks],
       ['Dineout clicks', snap.dineoutClicks],
       ['WhatsApp clicks', snap.whatsappClicks],
-      ['Challenge', `${snap.done}/3 · ${snap.coins} coins`],
+      ['Google Maps clicks', snap.mapsClicks || 0],
     ];
-    $('#stats-list').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+    let html = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+    if (KG.cafes && snap.byCafe) {
+      html += `<p class="stats-cafe-title">Per-Cafe Breakdown</p>`;
+      KG.cafes.forEach((c) => {
+        const s = snap.byCafe[c.id] || { visits: 0, dishViews: 0, zomatoClicks: 0, swiggyClicks: 0, dineoutClicks: 0 };
+        html += `<div><dt>${esc(c.shortName)} (${s.visits} visits · ${s.dishViews} views)</dt><dd>Z:${s.zomatoClicks} S:${s.swiggyClicks} D:${s.dineoutClicks}</dd></div>`;
+      });
+    }
+    $('#stats-list').innerHTML = html;
     $('#stats-modal').hidden = false;
     $('#stats-scrim').hidden = false;
   }

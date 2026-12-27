@@ -15,7 +15,7 @@
   <link rel="preload" as="image" href="assets/photos/front.png" />
   <link rel="icon" href="favicon.ico" sizes="any" />
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/styles.css?v=4.9.0" />
+  <link rel="stylesheet" href="css/styles.css?v=5.0.0" />
 </head>
 <body>
   <!-- ======================= Homepage ======================= -->
@@ -42,10 +42,10 @@
           <span class="cta-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 0v10m0 0 9-5m-9 5-9-5m9 5v10" /></svg>
           </span>
-          <span class="cta-label">See in 3D</span>
+          <span class="cta-label">Explore Food Street</span>
           <span class="cta-arrow" aria-hidden="true">→</span>
         </button>
-        <p class="cta-note">Works on phone &amp; desktop · no app needed</p>
+        <p class="cta-note">5 Indiranagar cafes + Kitchen Garden · shared Foodie Coins</p>
       </div>
 
       <figure class="hero-photo" id="hero-photo">
@@ -55,12 +55,27 @@
     </section>
   </main>
 
+  <!-- ======================= Food Street Hub ======================= -->
+  <section id="hub" class="hub" aria-label="Indiranagar 3D Food Street" hidden>
+    <div class="hub-inner">
+      <header class="hub-head">
+        <div>
+          <span class="eyebrow"><span class="live-dot"></span>Bengaluru · 12th Main &amp; 100 Ft Rd</span>
+          <h2>3D Food Street · <em>Indiranagar</em></h2>
+          <p class="hub-sub">Pick a cafe to step inside in 3D · <b id="hub-coins">0 Foodie Coins</b></p>
+        </div>
+        <button id="hub-close" class="x" type="button" aria-label="Close Food Street">✕</button>
+      </header>
+      <div id="hub-grid" class="hub-grid"></div>
+    </div>
+  </section>
+
   <!-- ======================= 3D view ======================= -->
   <div id="view" class="view" hidden>
     <div id="stage" aria-label="3D view of the Kitchen Garden restaurant"></div>
 
-    <button id="home-btn" class="glass chip back" type="button" aria-label="Back to home">
-      <span class="arrow" aria-hidden="true">←</span><span class="back-name">Kitchen Garden</span>
+    <button id="home-btn" class="glass chip back" type="button" aria-label="All Cafes">
+      <span class="arrow" aria-hidden="true">←</span><span class="back-name">All Cafes</span>
     </button>
 
     <div class="glass controls">
@@ -209,6 +224,7 @@
           <button id="zomato-btn" class="partner-btn zomato" type="button">Order on Zomato</button>
           <button id="swiggy-btn" class="partner-btn swiggy" type="button">Order on Swiggy</button>
           <button id="dineout-btn" class="partner-btn dineout" type="button">Reserve Table (Dineout)</button>
+          <button id="maps-btn" class="partner-btn maps" type="button">📍 Open in Google Maps</button>
         </div>
         <p class="wa-note">WhatsApp sends your table, dishes and total. Partner buttons open Zomato, Swiggy or table booking. Nothing is charged here.</p>
       </footer>
@@ -343,19 +359,18 @@
     window.KG = window.KG || {};
     window.KG.loadProgress = 0;
     document.getElementById('see-3d').addEventListener('click', () => {
-      if (KG.main && KG.main.ready) return KG.main.open();
-      // Engine still downloading: show the curtain now, main.js opens the view when ready.
-      KG.wantOpen = true;
+      if (KG.main && KG.main.ready) return KG.ui.openHub();
+      KG.wantHub = true;
       document.getElementById('curtain').hidden = false;
       const fill = document.getElementById('bar-fill');
       (function tick() {
-        if (KG.main && KG.main.ready) return;
+        if (KG.main && KG.main.ready) {
+          document.getElementById('curtain').hidden = true;
+          return;
+        }
         fill.style.width = Math.round(KG.loadProgress * 60) + '%';
         requestAnimationFrame(tick);
       })();
-      setTimeout(() => {
-        if (!window.THREE) document.getElementById('curtain-status').textContent = 'Still loading… check your internet connection.';
-      }, 15000);
     });
   </script>
   <script type="module">
@@ -372,8 +387,8 @@
       OrbitControls, RoomEnvironment, GLTFLoader, RGBELoader, KTX2Loader, MeshoptDecoder, cloneSkinned,
     });
 
-    const APP_VERSION = '4.9.1'; // bump after editing JS so browsers fetch fresh files
-    const files = ['js/data.js', 'js/textures.js', 'js/assets.js', 'js/food.js', 'js/people.js', 'js/scene.js', 'js/kitchen.js', 'js/audio.js', 'js/cart.js', 'js/waiter.js', 'js/ui.js', 'js/main.js'];
+    const APP_VERSION = '5.0.0'; // bump after editing JS so browsers fetch fresh files
+    const files = ['js/data.js', 'js/cafes.js', 'js/textures.js', 'js/assets.js', 'js/food.js', 'js/people.js', 'js/scene.js', 'js/kitchen.js', 'js/audio.js', 'js/cart.js', 'js/waiter.js', 'js/ui.js', 'js/main.js'];
     for (let i = 0; i < files.length; i++) {
       await new Promise((resolve, reject) => {
         const s = document.createElement('script');
