@@ -11,8 +11,27 @@
   const lowEnd = matchMedia('(pointer:coarse)').matches;
 
   // ---- tiny helpers ---------------------------------------------------------
-  const mat = (color, roughness = 0.6, extra = {}) =>
-    new T.MeshPhysicalMaterial({ color, roughness, metalness: 0, clearcoat: roughness < 0.4 ? 0.35 : 0.08, ...extra });
+  const mat = (color, roughness = 0.55, extra = {}) =>
+    new T.MeshPhysicalMaterial({
+      color,
+      roughness,
+      metalness: 0,
+      clearcoat: roughness < 0.48 ? 0.45 : 0.14,
+      clearcoatRoughness: Math.min(0.45, roughness * 0.65),
+      envMapIntensity: 1.15,
+      ...extra,
+    });
+
+  /** Tiny fresh coriander/mint leaf garnish helper. */
+  function garnishLeaves(count, radius, y, color = 0x2e8b32) {
+    return sprinkle(new T.SphereGeometry(1, 6, 4), mat(color, 0.42), count, (d, i) => {
+      const a = (i / Math.max(1, count)) * Math.PI * 2 + rand(-0.3, 0.3);
+      const r = rand(0.01, radius);
+      d.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      d.rotation.set(rand(-0.25, 0.25), rand(0, Math.PI * 2), rand(-0.2, 0.2));
+      d.scale.set(0.0085, 0.0012, 0.0045);
+    });
+  }
 
   function mesh(geo, material, { x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s = null } = {}) {
     const m = new T.Mesh(geo, material);
@@ -147,6 +166,7 @@
       g.add(mesh(new T.TorusGeometry(0.02 - i * 0.004, 0.0028, 6, 20), mat(0xd9a0c4, 0.45), { x: 0.07, y: 0.004, z: 0.06, rx: Math.PI / 2 }));
     }
     g.add(katori(-0.072, 0.052, 0x4f9a3a));
+    g.add(garnishLeaves(8, 0.055, 0.058, 0x3a9234));
     return g;
   }
 
@@ -189,7 +209,8 @@
         d.scale.set(0.009, 0.0012, 0.005);
       })
     );
-    // raita on the side
+    // saffron glaze + raita on the side
+    g.add(garnishLeaves(10, 0.058, 0.116, 0x2f8e32));
     g.add(katori(0.058, 0.05, 0xf6f2e6, 0.026));
     return g;
   }
@@ -261,6 +282,7 @@
     });
     g.add(bowl);
     g.add(mesh(new T.CylinderGeometry(0.024, 0.024, 0.002, 24), mat(0x4f9a3a, 0.3), { x: -0.07, y: 0.014, z: 0.075 }));
+    g.add(garnishLeaves(9, 0.065, 0.032, 0x338f34));
     return g;
   }
 

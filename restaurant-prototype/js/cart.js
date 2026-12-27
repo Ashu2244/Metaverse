@@ -17,7 +17,7 @@
   function load() {
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
-      return Object.fromEntries(Object.entries(saved).filter(([id, q]) => KG.menuById[id] && q > 0));
+      return Object.fromEntries(Object.entries(saved).filter(([key, q]) => KG.resolveItem(key) && q > 0));
     } catch (e) {
       return {};
     }
@@ -29,23 +29,37 @@
   }
 
   C.onChange = (fn) => listeners.push(fn);
-  C.qty = (id) => lines[id] || 0;
+  C.qty = (key) => {
+    const r = KG.resolveItem(key);
+    return r ? lines[r.key] || 0 : lines[key] || 0;
+  };
 
-  C.add = function (id, n = 1) {
-    if (!KG.menuById[id]) return;
-    lines[id] = Math.min(20, (lines[id] || 0) + n);
+  C.add = function (key, n = 1) {
+    const r = KG.resolveItem(key);
+    if (!r) return;
+    lines[r.key] = Math.min(20, (lines[r.key] || 0) + n);
     changed();
   };
 
-  C.setQty = function (id, q) {
-    if (q <= 0) delete lines[id];
-    else lines[id] = Math.min(20, q);
+  C.setQty = function (key, q) {
+    const r = KG.resolveItem(key);
+    const k = r ? r.key : key;
+    if (q <= 0) delete lines[k];
+    else lines[k] = Math.min(20, q);
     changed();
   };
 
-  C.remove = function (id) {
-    const had = !!lines[id];
-    delete lines[id];
+  C.remove = function (key) {
+    const r = KG.resolveItem(key);
+    const k = r ? r.key : key;
+    const had = !!lines[k];
+    delete lines[k];
+    // Also remove any variant keys when called with a bare dish id
+    if (!String(key).includes('::')) {
+      Object.keys(lines).forEach((lk) => {
+        if (lk.startsWith(key + '::')) { delete lines[lk]; }
+      });
+    }
     changed();
     return had;
   };
@@ -56,7 +70,21 @@
   };
 
   C.items = () =>
-    KG.menu.filter((d) => lines[d.id]).map((d) => ({ ...d, qty: lines[d.id], lineTotal: d.price * lines[d.id] }));
+    Object.entries(lines)
+      .map(([key, qty]) => {
+        const r = KG.resolveItem(key);
+        if (!r || qty <= 0) return null;
+        return {
+          ...r.dish,
+          key: r.key,
+          variant: r.variant,
+          displayName: r.variant ? `${r.dish.name} (${r.variant.label})` : r.dish.name,
+          price: r.price,
+          qty,
+          lineTotal: r.price * qty,
+        };
+      })
+      .filter(Boolean);
   C.count = () => Object.values(lines).reduce((a, b) => a + b, 0);
   C.total = () => C.items().reduce((a, l) => a + l.lineTotal, 0);
 
@@ -80,7 +108,7 @@
 
     if (items.length) {
       out.push('', '🍽️ Order:');
-      items.forEach((l) => out.push(`• ${l.qty} × ${l.name}${l.unit ? ` (${l.unit})` : ''} — ${f(l.lineTotal)}`));
+      items.forEach((l) => out.push(`• ${l.qty} × ${l.displayName || l.name}${!l.variant && l.unit ? ` (${l.unit})` : ''} — ${f(l.lineTotal)}`));
       out.push('', `💰 Total: ${f(C.total())}`);
     }
     if (booking.note) out.push('', `📝 ${booking.note}`);

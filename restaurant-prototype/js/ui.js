@@ -25,6 +25,9 @@
     pendingDish: null,   // dish to show once the sit-down glide finishes
     chatStarted: false,
     busy: false,
+    menuCategory: '3D Specials',
+    menuDiet: 'all',     // 'all' | 'veg' | 'nonveg'
+    menuSearch: '',
   };
 
   const tableLabel = (id) => {
@@ -66,7 +69,7 @@
       removeFromCart: (id) => KG.cart.remove(id),
       previewDish: (id) => U.previewDish(id),
       openCart: () => U.openCart(),
-      openMenu: () => U.openMenu(),
+      openMenu: (cat) => U.openMenu(cat),
       bookTable: () => U.openCart({ booking: true }),
       seatedTable: () => state.seated,
     });
@@ -136,64 +139,192 @@
   const isFree = (id) => { const t = KG.scene.getTables().find((tb) => tb.id === id); return t && !t.occupied; };
 
   // ---------------------------------------------------------------------------
-  // Menu panel
+  // Menu panel (full menu with search, diet filter, category tabs & Half/Full)
   // ---------------------------------------------------------------------------
-  function renderMenu() {
-    $('#menu-list').innerHTML = KG.menu
-      .map(
-        (d) => `
-      <li class="dish" data-id="${d.id}">
-        <button class="dish-main" type="button" aria-label="Show ${d.name} on your table">
-          <span class="dish-emoji" aria-hidden="true">${d.emoji}</span>
-          <span class="dish-info">
-            <span class="dish-name"><i class="vd ${d.veg ? 'veg' : 'nonveg'}" title="${d.veg ? 'Veg' : 'Non-veg'}"></i>${d.name}</span>
-            <span class="dish-desc">${d.desc}</span>
-            <span class="dish-meta"><b>${f(d.price)}</b>${d.unit ? ` · ${d.unit}` : ''} · ${d.category}</span>
+  const MENU_TABS = () => ['3D Specials', 'All', ...(KG.categories || []).filter((c) => c !== '3D Specials')];
+
+  function matchesFilter(d) {
+    if (state.menuDiet === 'veg' && !d.veg) return false;
+    if (state.menuDiet === 'nonveg' && d.veg) return false;
+    const q = state.menuSearch.trim().toLowerCase();
+    if (q) {
+      const hay = `${d.name} ${d.short} ${d.category} ${d.sub || ''} ${(d.tags || []).join(' ')}`.toLowerCase();
+      return hay.includes(q);
+    }
+    if (state.menuCategory === '3D Specials') return !!d.has3d;
+    if (state.menuCategory === 'All') return true;
+    return d.category === state.menuCategory;
+  }
+
+  function dishActionHtml(d) {
+    if (d.variants && d.variants.length) {
+      return `<div class="dish-variants">${d.variants.map((v) => {
+        const key = `${d.id}::${v.key}`;
+        const q = KG.cart.qty(key);
+        return `<div class="var-row">
+          <span class="var-label">${esc(v.label)} <b>${f(v.price)}</b></span>
+          <span class="dish-qty" data-key="${key}">
+            ${q
+              ? `<button type="button" data-act="minus" aria-label="One less ${esc(v.label)}">−</button><span>${q}</span><button type="button" data-act="plus" aria-label="One more ${esc(v.label)}">+</button>`
+              : `<button type="button" class="add" data-act="add">Add</button>`}
           </span>
-          <span class="dish-3d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 0v10m0 0 9-5m-9 5-9-5m9 5v10"/></svg><em>View in 3D</em></span>
-        </button>
-        <div class="dish-qty"></div>
-      </li>`
-      )
+        </div>`;
+      }).join('')}</div>`;
+    }
+    const q = KG.cart.qty(d.id);
+    return `<div class="dish-qty" data-key="${d.id}">${q
+      ? `<button type="button" data-act="minus" aria-label="One less">−</button><span>${q}</span><button type="button" data-act="plus" aria-label="One more">+</button>`
+      : `<button type="button" class="add" data-act="add">Add</button>`}</div>`;
+  }
+
+  function renderTabs() {
+    const box = $('#menu-tabs');
+    if (!box) return;
+    box.innerHTML = MENU_TABS().map((c) => {
+      const on = !state.menuSearch.trim() && state.menuCategory === c;
+      return `<button type="button" role="tab" data-cat="${esc(c)}" class="${on ? 'on' : ''}" aria-selected="${on}">${esc(c)}</button>`;
+    }).join('');
+  }
+
+  function renderMenuItems() {
+    const list = $('#menu-list');
+    const items = KG.menu.filter(matchesFilter);
+    if (!items.length) {
+      list.innerHTML = `<li class="menu-empty">No dishes found. Try another search or switch filter.</li>`;
+      return;
+    }
+    list.innerHTML = items
+      .map((d) => {
+        const priceLabel = d.variants && d.variants.length
+          ? d.variants.map((v) => `${v.label} <b>${f(v.price)}</b>`).join(' · ')
+          : `<b>${f(d.price)}</b>${d.unit ? ` · ${esc(d.unit)}` : ''}`;
+        const badge3d = d.has3d
+          ? `<span class="dish-3d"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5zm0 0v10m0 0 9-5m-9 5-9-5m9 5v10"/></svg><em>${state.onPlate === d.id ? 'On your table' : 'View in 3D'}</em></span>`
+          : '';
+        const tags = [];
+        if (d.special) tags.push('Special');
+        if (d.seasonal) tags.push('Seasonal');
+        const subText = [d.sub || d.category, ...tags].filter(Boolean).join(' · ');
+        const tag = d.has3d ? 'button' : 'div';
+        const thumb = d.image
+          ? `<span class="dish-thumb"><img src="${esc(d.image)}" alt="${esc(d.name)}" loading="lazy" decoding="async" onerror="this.parentElement.innerHTML='${d.emoji}'" /></span>`
+          : `<span class="dish-emoji" aria-hidden="true">${d.emoji}</span>`;
+        return `
+      <li class="dish${state.onPlate === d.id ? ' on' : ''}${d.has3d ? ' has-3d' : ''}" data-id="${d.id}">
+        <${tag} class="dish-main"${d.has3d ? ` type="button" aria-label="Show ${esc(d.name)} on your table"` : ''}>
+          ${thumb}
+          <span class="dish-info">
+            <span class="dish-name"><i class="vd ${d.veg ? 'veg' : 'nonveg'}" title="${d.veg ? 'Veg' : 'Non-veg'}"></i>${esc(d.name)}</span>
+            ${d.has3d || d.special || d.bonelessExtra ? `<span class="dish-desc">${esc(d.desc)}</span>` : ''}
+            <span class="dish-meta">${priceLabel} · ${esc(subText)}</span>
+          </span>
+          ${badge3d}
+        </${tag}>
+        ${dishActionHtml(d)}
+      </li>`;
+      })
       .join('');
-    $('#menu-list').querySelectorAll('.dish').forEach((li) => {
-      li.querySelector('.dish-main').addEventListener('click', () => {
-        U.previewDish(li.dataset.id);
-        if (mobile()) collapseMenu(true);
+    const foot = $('#menu-foot');
+    if (foot) {
+      foot.textContent = `${items.length} dish${items.length === 1 ? '' : 'es'} · 🟢 veg 🔴 non-veg · Boneless ₹50 extra`;
+    }
+  }
+
+  function renderMenu() {
+    renderTabs();
+    renderMenuItems();
+
+    $('#menu-tabs').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-cat]');
+      if (!b) return;
+      state.menuCategory = b.dataset.cat;
+      if (state.menuSearch) {
+        state.menuSearch = '';
+        $('#menu-search').value = '';
+      }
+      renderTabs();
+      renderMenuItems();
+      $('#menu-list').scrollTop = 0;
+    });
+
+    $('#menu-search').addEventListener('input', (e) => {
+      state.menuSearch = e.target.value;
+      renderTabs();
+      renderMenuItems();
+    });
+
+    document.querySelectorAll('.diet-seg [data-diet]').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.menuDiet = b.dataset.diet;
+        document.querySelectorAll('.diet-seg [data-diet]').forEach((x) => {
+          const on = x === b;
+          x.classList.toggle('on', on);
+          x.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        renderMenuItems();
       });
     });
+
     $('#menu-list').addEventListener('click', (e) => {
-      const li = e.target.closest('.dish');
       const act = e.target.closest('[data-act]');
-      if (!li || !act) return;
-      const id = li.dataset.id;
-      const a = act.dataset.act;
-      if (a === 'add') { KG.cart.add(id, 1); bumpCart(); toast(`Added ${KG.menuById[id].short} to your order`); }
-      if (a === 'plus') KG.cart.add(id, 1);
-      if (a === 'minus') KG.cart.setQty(id, KG.cart.qty(id) - 1);
+      if (act) {
+        const qtyBox = e.target.closest('[data-key]');
+        if (!qtyBox) return;
+        const key = qtyBox.dataset.key;
+        const r = KG.resolveItem(key);
+        if (!r) return;
+        const a = act.dataset.act;
+        if (a === 'add') {
+          KG.cart.add(key, 1);
+          bumpCart();
+          toast(`Added ${r.variant ? `${r.dish.short} (${r.variant.label})` : r.dish.short} to your order`);
+        }
+        if (a === 'plus') KG.cart.add(key, 1);
+        if (a === 'minus') KG.cart.setQty(key, KG.cart.qty(key) - 1);
+        return;
+      }
+      const main = e.target.closest('.dish.has-3d .dish-main');
+      if (main) {
+        const li = main.closest('.dish');
+        U.previewDish(li.dataset.id);
+        if (mobile()) collapseMenu(true);
+      }
     });
     $('#menu-handle').addEventListener('click', () => collapseMenu(!$('#menu-panel').classList.contains('collapsed')));
-    renderMenuQty();
   }
 
   function renderMenuQty() {
     document.querySelectorAll('#menu-list .dish').forEach((li) => {
       const id = li.dataset.id;
-      const q = KG.cart.qty(id);
+      const d = KG.menuById[id];
+      if (!d) return;
       li.classList.toggle('on', state.onPlate === id);
-      li.querySelector('.dish-3d em').textContent = state.onPlate === id ? 'On your table' : 'View in 3D';
-      li.querySelector('.dish-qty').innerHTML = q
-        ? `<button type="button" data-act="minus" aria-label="One less">−</button><span>${q}</span><button type="button" data-act="plus" aria-label="One more">+</button>`
-        : `<button type="button" class="add" data-act="add">Add</button>`;
+      const em = li.querySelector('.dish-3d em');
+      if (em) em.textContent = state.onPlate === id ? 'On your table' : 'View in 3D';
+      const qtyBoxes = li.querySelectorAll('.dish-qty[data-key]');
+      qtyBoxes.forEach((box) => {
+        const key = box.dataset.key;
+        const q = KG.cart.qty(key);
+        box.innerHTML = q
+          ? `<button type="button" data-act="minus" aria-label="One less">−</button><span>${q}</span><button type="button" data-act="plus" aria-label="One more">+</button>`
+          : `<button type="button" class="add" data-act="add">Add</button>`;
+      });
     });
   }
 
-  U.openMenu = function () {
+  U.openMenu = function (cat) {
     closeExplore();
     if (mobile()) { closeChat(); closeCart(); }
+    if (cat && MENU_TABS().includes(cat)) {
+      state.menuCategory = cat;
+      state.menuSearch = '';
+      $('#menu-search').value = '';
+      renderTabs();
+      renderMenuItems();
+    }
     $('#menu-panel').hidden = false;
     collapseMenu(false);
-    $('#menu-table').textContent = state.seated ? `Table ${state.seated} · tap a dish to see it on your plate` : 'Tap a dish to see it on a table';
+    $('#menu-table').textContent = state.seated ? `Table ${state.seated} · ${KG.menu.length} dishes · tap 3D dishes to preview` : `${KG.menu.length} dishes · tap a 3D dish to preview on a table`;
     syncSheets();
   };
 
@@ -221,13 +352,13 @@
       ? items
           .map(
             (l) => `
-        <li data-id="${l.id}">
-          <span class="cl-emoji" aria-hidden="true">${l.emoji}</span>
-          <span class="cl-info"><b>${l.name}</b><small>${f(l.price)}${l.unit ? ` · ${l.unit}` : ''}</small></span>
+        <li data-id="${l.key || l.id}">
+          <span class="cl-emoji" aria-hidden="true">${l.image ? `<img src="${esc(l.image)}" alt="${esc(l.displayName || l.name)}" loading="lazy" decoding="async" onerror="this.parentElement.textContent='${l.emoji}'" />` : l.emoji}</span>
+          <span class="cl-info"><b>${esc(l.displayName || l.name)}</b><small>${f(l.price)}${!l.variant && l.unit ? ` · ${esc(l.unit)}` : ''}</small></span>
           <span class="stepper">
-            <button type="button" data-act="minus" aria-label="One less ${l.name}">−</button>
+            <button type="button" data-act="minus" aria-label="One less ${esc(l.displayName || l.name)}">−</button>
             <span>${l.qty}</span>
-            <button type="button" data-act="plus" aria-label="One more ${l.name}">+</button>
+            <button type="button" data-act="plus" aria-label="One more ${esc(l.displayName || l.name)}">+</button>
           </span>
           <span class="cl-total">${f(l.lineTotal)}</span>
         </li>`

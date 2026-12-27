@@ -1,13 +1,14 @@
 /* =============================================================================
- * waiter.js — "Arjun", the AI waiter's brain
+ * waiter.js — "Arjun", the AI waiter's brain (full Kitchen Garden menu)
  * -----------------------------------------------------------------------------
  * Two brains:
  *   1. LLM (optional): if KG.config.llm.endpoint is set, messages go to an
  *      OpenAI-compatible /chat/completions endpoint (your own proxy — never put
- *      an API key in this file). The model triggers app actions with tags such
- *      as [ADD:paneer-tikka:2], [SHOW:kg-biryani], [CART] or [BOOK].
- *   2. Rule-based (default, works offline): intent matching with a little
- *      memory ("add it", "two more").
+ *      an API key in this file). Action tags: [ADD:<id_or_key>:<qty>],
+ *      [REMOVE:<id>], [SHOW:<id>], [CART], [BOOK].
+ *   2. Rule-based (default, works offline): dynamically searches the entire
+ *      KG.menu (with Half/Full variant detection, category browsing, veg/non-veg
+ *      filtering, English + Hinglish, and short-term memory).
  *
  * KG.waiter.init(hooks)  hooks: { addToCart, removeFromCart, previewDish,
  *                                 openCart, openMenu, bookTable, seatedTable }
@@ -24,74 +25,179 @@
 
   Wt.name = 'Arjun';
   Wt.init = (h) => (hooks = h || {});
-  Wt.quickChips = ['Best sellers?', 'Veg options?', 'How spicy?', 'Book this table'];
+  Wt.quickChips = ['Best sellers?', 'Veg options?', 'Tandoor menu', 'Book this table'];
 
-  const ALIASES = {
-    'paneer-tikka': ['paneer tikka', 'paneer', 'tikka', 'tandoor'],
-    'kg-pakoda': ['special pakoda', 'pakoda', 'pakora', 'pakode', 'fritter'],
-    'hakka-noodles': ['hakka noodles', 'hakka', 'noodles', 'noodle', 'chowmein', 'chinese'],
-    'kg-biryani': ['special biryani', 'biryani', 'biriyani', 'rice', 'chicken'],
-    'cold-coffee': ['cold coffee', 'coffee', 'shake'],
-    'kala-jamun': ['kala jamun', 'jamun', 'gulab jamun', 'sweet dish'],
+  // Curated aliases for popular dishes & common spellings
+  const EXTRA_ALIASES = {
+    'paneer-tikka': ['paneer tikka'],
+    'kg-pakoda': ['special pakoda', 'kg pakoda', 'kitchen garden pakoda', 'pakoda', 'pakora', 'pakode'],
+    'hakka-noodles': ['hakka noodles', 'veg hakka'],
+    'kg-biryani': ['special biryani', 'kg biryani', 'kitchen garden biryani'],
+    'cold-coffee': ['cold coffee with ice cream', 'cold coffee ice cream', 'iced coffee'],
+    'plain-cold-coffee': ['plain cold coffee', 'cold coffee'],
+    'kala-jamun': ['kala jamun', 'jamun', 'gulab jamun'],
+    'kg-paneer': ['special paneer', 'kg paneer', 'kitchen garden paneer'],
+    'kg-tarkari': ['tarkari', 'kg tarkari', 'kitchen garden tarkari'],
+    'kg-kofta': ['special kofta', 'kg kofta', 'kitchen garden kofta'],
+    'kg-fish': ['special fish', 'kg fish', 'kitchen garden fish'],
+    'dal-makhni': ['dal makhni', 'dal makhani', 'black dal'],
+    'butter-chicken': ['butter chicken', 'murgh makhani'],
+    'tandoori-chicken': ['tandoori chicken', 'tanduri chicken'],
+    'chilli-chicken-dry': ['chilli chicken dry', 'chilli chicken'],
+    'chilli-chicken-gravy': ['chilli chicken gravy'],
+    'paneer-butter-masala': ['paneer butter masala', 'pbm'],
+    'kadhai-paneer': ['kadhai paneer', 'kadai paneer'],
+    'butter-naan': ['butter naan', 'naan'],
+    'garlic-naan': ['garlic naan'],
+    'lacha-parantha': ['lacha parantha', 'lachha paratha', 'lacha paratha'],
+    'virgin-mojito': ['virgin mojito', 'mint mojito'],
+    'oreo-bliss-thick-shake': ['oreo shake', 'oreo bliss', 'oreo thick shake'],
+    'kitkat-thick-shake': ['kitkat shake', 'kitkat thick shake', 'skit kitkat'],
+    'corn-salt-n-paper-crispy-corn': ['crispy corn', 'corn salt n paper', 'corn salt and pepper'],
   };
+
+  // Pre-build search phrases sorted longest-first so "Paneer Tikka Butter Masala"
+  // matches before "Paneer Tikka".
+  const SEARCH_INDEX = (() => {
+    const entries = [];
+    menu.forEach((d) => {
+      const names = new Set([d.name.toLowerCase(), (d.short || '').toLowerCase()]);
+      (EXTRA_ALIASES[d.id] || []).forEach((a) => names.add(a.toLowerCase()));
+      names.forEach((phrase) => {
+        const clean = phrase.replace(/[’']/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (clean.length >= 3) entries.push({ id: d.id, phrase: clean, len: clean.length });
+      });
+    });
+    return entries.sort((a, b) => b.len - a.len);
+  })();
+
   const NUMBER_WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, ek: 1, do: 2, teen: 3, char: 4 };
   const NUM = '(\\d+|a|an|one|two|three|four|five|six|ek|do|teen|char)';
 
-  function findDishes(text) {
+  function norm(s) {
+    return String(s).toLowerCase().replace(/[’']/g, '').replace(/\bpanner\b/g, 'paneer').replace(/\bparatha\b/g, 'parantha').replace(/\bmakhani\b/g, 'makhni').replace(/\bbiriyani\b/g, 'biryani').replace(/[^\w\s?]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function detectVariant(text, d) {
+    if (!d || !d.variants || !d.variants.length) return null;
+    if (/\bfull\b|\blarge\b/.test(text)) return d.variants.find((v) => /full|large/.test(v.key)) || d.variants[1] || d.variants[0];
+    if (/\bhalf\b|\bsmall\b/.test(text)) return d.variants.find((v) => /half|small/.test(v.key)) || d.variants[0];
+    if (/\bwhite\b/.test(text)) return d.variants.find((v) => v.key === 'white') || null;
+    if (/\bred\b/.test(text)) return d.variants.find((v) => v.key === 'red') || null;
+    return null;
+  }
+
+  function findDishes(rawText) {
+    const t = ' ' + norm(rawText) + ' ';
     const found = [];
-    Object.entries(ALIASES).forEach(([id, words]) => {
-      for (const w of words) {
-        const idx = text.search(new RegExp(`\\b${w}s?\\b`));
-        if (idx === -1) continue;
-        const before = ' ' + text.slice(Math.max(0, idx - 16), idx);
-        const m = before.match(new RegExp(`\\s${NUM}\\s*(x\\s*)?(plates?\\s+of\\s+|of\\s+|more\\s+)?(\\w+\\s+)?$`));
-        let qty = 1;
-        if (m) qty = /^\d+$/.test(m[1]) ? parseInt(m[1], 10) : NUMBER_WORDS[m[1]] || 1;
-        found.push({ id, qty: Math.max(1, Math.min(qty, 20)), idx });
-        break;
-      }
-    });
+    const claimed = [];
+    const overlaps = (start, end) => claimed.some(([s, e]) => start < e && end > s);
+
+    for (const entry of SEARCH_INDEX) {
+      const re = new RegExp(`\\b${entry.phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
+      const m = t.match(re);
+      if (!m) continue;
+      const start = m.index;
+      const end = start + m[0].length;
+      if (overlaps(start, end)) continue;
+      if (found.some((x) => x.id === entry.id)) continue;
+      claimed.push([start, end]);
+
+      const before = ' ' + t.slice(Math.max(0, start - 18), start);
+      const qm = before.match(new RegExp(`\\s${NUM}\\s*(x\\s*)?(plates?\\s+of\\s+|half\\s+|full\\s+|of\\s+|more\\s+)?$`));
+      let qty = 1;
+      if (qm) qty = /^\d+$/.test(qm[1]) ? parseInt(qm[1], 10) : NUMBER_WORDS[qm[1]] || 1;
+      const d = byId[entry.id];
+      const variant = detectVariant(t, d);
+      found.push({ id: entry.id, key: variant ? `${entry.id}::${variant.key}` : entry.id, variant, qty: Math.max(1, Math.min(qty, 20)), idx: start });
+      if (found.length >= 4) break;
+    }
     return found.sort((a, b) => a.idx - b.idx);
   }
 
   const has = (text, re) => re.test(text);
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
   const vegMark = (d) => (d.veg ? '🟢' : '🔴');
-  const line = (d) => `${vegMark(d)} ${d.name}${d.unit ? ` (${d.unit})` : ''} — ${f(d.price)}`;
-  const dishChips = (d) => [`Add ${d.short}`, `Show ${d.short} in 3D`];
+  const priceText = (d) =>
+    d.variants && d.variants.length
+      ? d.variants.map((v) => `${v.label} ${f(v.price)}`).join(' / ')
+      : `${f(d.price)}${d.unit ? ` (${d.unit})` : ''}`;
+  const line = (d) => `${vegMark(d)} ${d.name} — ${priceText(d)}`;
+  const dishChips = (d) => {
+    const chips = [];
+    if (d.variants && d.variants.length) {
+      chips.push(`Add ${d.short} ${d.variants[0].label}`);
+      if (d.variants[1]) chips.push(`Add ${d.short} ${d.variants[1].label}`);
+    } else {
+      chips.push(`Add ${d.short}`);
+    }
+    if (d.has3d) chips.push(`Show ${d.short} in 3D`);
+    return chips;
+  };
 
   function cartSummary() {
     const items = KG.cart.items();
     if (!items.length) return null;
-    return items.map((l) => `• ${l.qty} × ${l.name} — ${f(l.lineTotal)}`).join('\n') + `\n**Total: ${f(KG.cart.total())}**`;
+    return items.map((l) => `• ${l.qty} × ${l.displayName || l.name} — ${f(l.lineTotal)}`).join('\n') + `\n**Total: ${f(KG.cart.total())}**`;
   }
 
   function showOnTable(d) {
     memory.lastDish = d.id;
-    hooks.previewDish && hooks.previewDish(d.id);
+    if (d.has3d) {
+      hooks.previewDish && hooks.previewDish(d.id);
+      return true;
+    }
+    return false;
   }
+
+  // Category matcher for browsing sections of the full menu
+  const CAT_QUERIES = [
+    { re: /\b(shake|shakes|thick shake|milkshake|milk shake)\b/, cat: 'Beverages', sub: 'Shakes', title: 'Shakes' },
+    { re: /\b(mojito|mojitos|mocktail|mocktails)\b/, cat: 'Beverages', sub: 'Mojito', title: 'Mojitos' },
+    { re: /\b(tea|chai|coffee|drink|drinks|beverage|beverages|lassi|jaljeera)\b/, cat: 'Beverages', title: 'Beverages' },
+    { re: /\b(soup|soups)\b/, cat: 'Chinese', sub: 'Soup', title: 'Soups' },
+    { re: /\b(noodle|noodles|chowmein)\b/, cat: 'Chinese', sub: 'Noodles', title: 'Noodles' },
+    { re: /\b(starter|starters|snack|snacks|pakoda|pakora|sandwich|papad|egg|eggs|omelette)\b/, cat: 'Starters', title: 'Starters' },
+    { re: /\b(chinese|manchurian|chilli|fried rice)\b/, cat: 'Chinese', title: 'Chinese' },
+    { re: /\b(soya|chaap)\b/, cat: 'Tandoor', sub: 'Soya Chaap', title: 'Soya Chaap' },
+    { re: /\b(tandoor|tandoori|kebab|kabab|tikka)\b/, cat: 'Tandoor', title: 'Tandoor' },
+    { re: /\b(roti|naan|parantha|paratha|kulcha|bread|breads)\b/, cat: 'Roti & Naan', title: 'Roti & Naan' },
+    { re: /\b(dal|daal|rajma)\b/, cat: 'Main Course', sub: 'Dal', title: 'Dal & Rajma' },
+    { re: /\b(biryani|biriyani|pulao|rice)\b/, cat: 'Main Course', sub: 'Biryani|Pulao', title: 'Biryani & Rice' },
+    { re: /\b(mutton|rogan josh|laal maas)\b/, cat: 'Main Course', sub: 'Mutton', title: 'Mutton (Seasonal)' },
+    { re: /\b(fish|amritsari fish)\b/, sub: 'Fish', title: 'Fish' },
+    { re: /\b(salad|raita|curd)\b/, cat: 'Salad & Raita', title: 'Salad & Raita' },
+    { re: /\b(ice cream|sweet|sweets|dessert|desserts|meetha|ras malai|gajar pak)\b/, cat: 'Sweets', title: 'Ice Cream & Sweets' },
+    { re: /\b(main course|curry|gravy|paneer dishes|kofta|mushroom)\b/, cat: 'Main Course', title: 'Main Course' },
+  ];
 
   // ---------------------------------------------------------------------------
   // Rule-based brain
   // ---------------------------------------------------------------------------
   function rules(raw) {
-    const text = ' ' + raw.toLowerCase().replace(/[’']/g, "'").replace(/[^\w\s'?]/g, ' ').replace(/\s+/g, ' ') + ' ';
-    let dishes = findDishes(text);
+    const text = ' ' + norm(raw) + ' ';
+    let dishes = findDishes(raw);
     if (!dishes.length && memory.lastDish && has(text, /\b(it|that|this|same|one more|more)\b/) && !has(text, /\btable\b/)) {
       const q = text.match(new RegExp(`\\b${NUM}\\b`));
       const qty = q ? (/^\d+$/.test(q[1]) ? parseInt(q[1], 10) : NUMBER_WORDS[q[1]]) : 1;
-      dishes = [{ id: memory.lastDish, qty: Math.max(1, Math.min(qty || 1, 20)) }];
+      const d = byId[memory.lastDish];
+      const v = detectVariant(text, d);
+      dishes = [{ id: memory.lastDish, key: v ? `${memory.lastDish}::${v.key}` : memory.lastDish, variant: v, qty: Math.max(1, Math.min(qty || 1, 20)) }];
     }
     const first = dishes[0] && byId[dishes[0].id];
     if (first) memory.lastDish = first.id;
     const table = hooks.seatedTable && hooks.seatedTable();
 
+    const hinglish = has(text, /\b(kya|hai|hain|kitna|kitni|batao|bataiye|chahiye|mujhe|theek|accha|nahi|haan|ji|bhai|yaar|dikhao|lao|rate)\b/);
+
     // --- greetings & thanks ---
-    const hinglish = has(text, /\b(kya|hai|hain|kitna|kitni|batao|bataiye|chahiye|mujhe|theek|accha|nahi|haan|ji|bhai|yaar|spicy hai|kitne time)\b/);
     if (!first && has(text, /^\s*(hi|hello|hey|namaste|sat sri akal|good (morning|evening|afternoon))\b/)) {
-      return { text: hinglish
-        ? `Namaste ji! 🙏 Main ${Wt.name} hoon. Best sellers, veg options, spice level — kuch bhi poochho.`
-        : `Namaste! 🙏 I'm ${Wt.name}. Ask me for our best sellers, veg options, or I can book you a table.`, chips: Wt.quickChips };
+      return {
+        text: hinglish
+          ? `Namaste ji! 🙏 Main ${Wt.name} hoon. Poora ${menu.length}-dish menu mere paas hai — price, veg/non-veg, Half/Full ya order, kuch bhi poochho!`
+          : `Namaste! 🙏 I'm ${Wt.name}. I know all ${menu.length} dishes on the Kitchen Garden menu — ask for prices, categories, Half/Full options, or order right here.`,
+        chips: Wt.quickChips,
+      };
     }
     if (has(text, /\b(thank|thanks|thx|shukriya|dhanyavad)\b/)) {
       return { text: pick(['My pleasure! 😊 Anything else?', 'Shukriya! Enjoy your meal.']), chips: ['View my order', 'Best sellers?'] };
@@ -101,17 +207,17 @@
     if (has(text, /\b(book|booking|reserve|reservation)\b/)) {
       hooks.bookTable && hooks.bookTable();
       return table
-        ? { text: `Lovely — Table ${table} it is! 🪑 Pick a date, time and number of guests, then tap **Order / Book via WhatsApp** to confirm with the restaurant.`, chips: ['Best sellers?'] }
+        ? { text: `Lovely — Table ${table} it is! 🪑 Pick a date, time and number of guests, then tap **Order / Book via WhatsApp** to confirm.`, chips: ['Best sellers?'] }
         : { text: 'Happy to book you in! First tap any glowing table in the hall to pick your spot — then choose a date and time.', chips: ['Best sellers?'] };
     }
 
     // --- remove ---
-    if (has(text, /\b(remove|cancel|delete|drop|don't want|dont want|nahi chahiye)\b/)) {
-      if (!first) return { text: 'Sure — which item should I remove?', chips: KG.cart.items().map((l) => `Remove ${l.short}`) };
-      const ok = hooks.removeFromCart && hooks.removeFromCart(first.id);
+    if (has(text, /\b(remove|cancel|delete|drop|dont want|nahi chahiye)\b/)) {
+      if (!first) return { text: 'Sure — which item should I remove?', chips: KG.cart.items().slice(0, 4).map((l) => `Remove ${l.short}`) };
+      const ok = hooks.removeFromCart && hooks.removeFromCart(dishes[0].key || first.id);
       return ok
-        ? { text: `Done, the ${first.name} is off your order.`, chips: ['View my order'] }
-        : { text: `The ${first.name} isn't in your order yet 🙂`, chips: dishChips(first) };
+        ? { text: `Done, ${first.name} is off your order.`, chips: ['View my order'] }
+        : { text: `${first.name} isn't in your order yet 🙂`, chips: dishChips(first) };
     }
 
     // --- checkout / cart ---
@@ -119,7 +225,7 @@
       hooks.openCart && hooks.openCart();
       const s = cartSummary();
       return s
-        ? { text: `Here's your order:\n${s}\n\nTap **Order / Book via WhatsApp** in the cart and it goes straight to the restaurant.`, chips: [] }
+        ? { text: `Here's your order:\n${s}\n\nTap **Order / Book via WhatsApp** in the cart to send it straight to the kitchen.`, chips: [] }
         : { text: 'Your order is empty right now. Shall I suggest something?', chips: ['Best sellers?'] };
     }
     if (has(text, /\b(my order|my cart|cart|order so far|total)\b/) && !has(text, /\badd\b/)) {
@@ -127,99 +233,124 @@
       if (s) hooks.openCart && hooks.openCart();
       return s
         ? { text: `Your order:\n${s}`, chips: ['Place the order', 'Book this table'] }
-        : { text: 'Nothing in your order yet. Our Special Biryani is a guest favourite!', chips: ['Add Special Biryani', 'Veg options?'] };
+        : { text: 'Nothing in your order yet. Our Special Biryani and Paneer Tikka are guest favourites!', chips: ['Add Special Biryani', 'Veg options?'] };
     }
 
     // --- add ---
-    if (first && has(text, new RegExp(`^\\s*(and\\s+|also\\s+)?${NUM}\\s|\\b(add|order|want|i'll have|ill have|get me|give me|bring|take|lao|chahiye|plus)\\b`))) {
-      dishes.forEach((d) => hooks.addToCart && hooks.addToCart(d.id, d.qty));
-      const summary = dishes.map((d) => `${d.qty} × ${byId[d.id].name}`).join(' and ');
-      return { text: `Added ${summary} ✅ — total so far ${f(KG.cart.total())}.`, chips: ['View my order', 'Place the order', `Show ${first.short} in 3D`] };
+    if (first && has(text, new RegExp(`^\\s*(and\\s+|also\\s+)?${NUM}\\s|\\b(add|order|want|ill have|get me|give me|bring|take|lao|chahiye|plus|half|full)\\b`))) {
+      dishes.forEach((d) => hooks.addToCart && hooks.addToCart(d.key, d.qty));
+      const summary = dishes
+        .map((d) => {
+          const item = byId[d.id];
+          return `${d.qty} × ${item.name}${d.variant ? ` (${d.variant.label})` : ''}`;
+        })
+        .join(' and ');
+      return {
+        text: `Added ${summary} ✅ — total so far ${f(KG.cart.total())}.`,
+        chips: ['View my order', 'Place the order', ...(first.has3d ? [`Show ${first.short} in 3D`] : [])],
+      };
     }
 
     // --- show in 3D ---
     if (first && has(text, /\b(show|see|preview|3d|look|view|display|dikhao)\b/)) {
-      showOnTable(first);
-      return { text: `Here's the ${first.name} on your plate 👀 Drag to look at it from any side. ${first.desc}`, chips: [`Add ${first.short}`] };
-    }
-
-    // --- best sellers ---
-    if (has(text, /\b(best|bestseller|bestsellers|popular|famous|special|signature|recommend|suggest|must try|what's good|whats good)\b/)) {
-      const picks = ['kg-biryani', 'paneer-tikka', 'kg-pakoda'].map((id) => byId[id]);
-      showOnTable(picks[0]);
+      const shown = showOnTable(first);
+      if (shown) {
+        return { text: `Here's the ${first.name} on your plate 👀 Drag to look at it from any side.`, chips: dishChips(first) };
+      }
       return {
-        text: `Guests love these:\n${picks.map(line).join('\n')}\n\nI've put the Special Biryani on your table so you can take a look.`,
-        chips: ['Add Special Biryani', 'Show Paneer Tikka in 3D', 'Veg options?'],
+        text: `${first.name} (${priceText(first)}) is on the menu — we don't have a 3D plate for it yet, but I can add it to your order!`,
+        chips: dishChips(first),
       };
     }
 
-    // --- veg / non-veg ---
-    if (has(text, /\b(veg|vegetarian|non veg|nonveg|jain)\b/) && !first) {
-      if (has(text, /\bnon ?veg\b/)) {
-        const nv = menu.filter((d) => !d.veg);
-        return { text: `Non-veg from tonight's picks:\n${nv.map(line).join('\n')}\nThe full menu has lots more chicken, mutton and fish.`, chips: nv.map((d) => `Add ${d.short}`) };
-      }
-      const veg = menu.filter((d) => d.veg);
-      showOnTable(byId['paneer-tikka']);
-      return { text: `Veg options 🟢\n${veg.map(line).join('\n')}`, chips: ['Add Paneer Tikka', 'Show Special Pakoda in 3D', 'Show Hakka Noodles in 3D'] };
+    // --- best sellers / house specials ---
+    if (has(text, /\b(best|bestseller|bestsellers|popular|famous|special|specials|signature|recommend|suggest|must try|whats good)\b/)) {
+      const picks = ['kg-biryani', 'paneer-tikka', 'kg-pakoda', 'kg-paneer', 'kg-kofta', 'kg-tarkari', 'kg-fish'].map((id) => byId[id]).filter(Boolean);
+      showOnTable(byId['kg-biryani']);
+      return {
+        text: `Kitchen Garden House Specials:\n${picks.map(line).join('\n')}\n\nI've put the Special Biryani on your table in 3D!`,
+        chips: ['Add Special Biryani', 'Add KG Special Paneer', 'Veg options?'],
+      };
     }
 
-    // --- spice / prep time (before price: "kitna spicy" is not a price question) ---
-    if (has(text, /\b(spice|spicy|teekha|mirchi|how hot|kitna spicy)\b/)) {
-      const d = first || byId['paneer-tikka'];
-      const level = ['not spicy', 'mild', 'medium spicy', 'quite spicy'][d.spice] || 'mild';
+    // --- boneless note ---
+    if (has(text, /\b(boneless)\b/)) {
+      return { text: 'Boneless option is available on Non-Veg Chinese & Curry dishes for **₹50 extra**. Just mention it in the order note!', chips: ['Chicken curries?', 'Chinese menu'] };
+    }
+
+    // --- a specific dish lookup ---
+    if (first) {
+      const spice = ['not spicy', 'mild', 'medium spicy', 'spicy'][first.spice] || 'mild';
+      const extra = first.bonelessExtra ? ' · Boneless ₹50 extra' : first.seasonal ? ' · Seasonal' : '';
+      return {
+        text: `${first.emoji} **${first.name}** — ${priceText(first)}\n${vegMark(first)} ${first.veg ? 'Veg' : 'Non-veg'} · ${first.sub || first.category} · ${spice}${extra}\n${first.has3d ? '3D preview available! ' : ''}${first.desc}`,
+        chips: dishChips(first),
+      };
+    }
+
+    // --- veg / non-veg overview ---
+    if (has(text, /\b(veg|vegetarian|non veg|nonveg|jain)\b/)) {
+      const isNV = has(text, /\bnon ?veg\b/);
+      const list = menu.filter((d) => (isNV ? !d.veg : d.veg));
+      const sample = isNV
+        ? ['kg-biryani', 'butter-chicken', 'tandoori-chicken', 'chilli-chicken-dry', 'mutton-rogan-josh', 'kg-fish'].map((id) => byId[id]).filter(Boolean)
+        : ['paneer-tikka', 'kg-pakoda', 'kg-paneer', 'dal-makhni', 'hakka-noodles', 'kg-kofta'].map((id) => byId[id]).filter(Boolean);
+      hooks.openMenu && hooks.openMenu('All');
+      return {
+        text: `${isNV ? 'Non-Veg 🔴' : 'Veg 🟢'} (${list.length} dishes). Top picks:\n${sample.map(line).join('\n')}\nUse the ${isNV ? '🔴' : '🟢'} filter in the menu to see all of them!`,
+        chips: sample.slice(0, 3).map((d) => `Add ${d.short}`),
+      };
+    }
+
+    // --- category browsing ---
+    for (const cq of CAT_QUERIES) {
+      if (has(text, cq.re)) {
+        const subRe = cq.sub ? new RegExp(cq.sub, 'i') : null;
+        const matches = menu.filter((d) => (!cq.cat || d.category === cq.cat) && (!subRe || subRe.test(d.sub || '') || subRe.test(d.name)));
+        if (matches.length) {
+          if (cq.cat && hooks.openMenu) hooks.openMenu(cq.cat);
+          const shown = matches.slice(0, 8);
+          const more = matches.length > shown.length ? `\n…and ${matches.length - shown.length} more in the menu!` : '';
+          return {
+            text: `**${cq.title}** (${matches.length} items):\n${shown.map(line).join('\n')}${more}`,
+            chips: shown.slice(0, 3).map((d) => `Add ${d.short}`),
+          };
+        }
+      }
+    }
+
+    // --- spice / prep time / kitchen ---
+    if (has(text, /\b(spice|spicy|teekha|mirchi|how hot)\b/)) {
+      const d = byId['paneer-tikka'];
       showOnTable(d);
-      return { text: hinglish
-        ? `${d.name} ${level} hai. Kam spicy chahiye to kitchen ko bol dena. Maine plate pe dikha diya.`
-        : `The ${d.name} is ${level}. We can tone it down if you like. I've put it on your table.`, chips: dishChips(d) };
+      return { text: 'Spice levels can be adjusted on request! Paneer Tikka, Angara Tikkas, and Kolhapuri dishes are spicier; Malai & Makhni dishes are mild.', chips: ['Paneer Tikka', 'Tandoor menu'] };
     }
     if (has(text, /\b(prep|ready|how long|kitni der|kitne time|wait|minutes)\b/)) {
-      if (first) return { text: `${first.name} takes about ${first.prepMins} minutes.`, chips: dishChips(first) };
-      return { text: 'Most plates are ready in 10–20 minutes. Cold Coffee is about 5.', chips: ['Best sellers?'] };
+      return { text: 'Shakes/coffee take ~5 mins, Starters & Chinese ~10–15 mins, and Tandoor & Main Course ~18–22 mins.', chips: ['Best sellers?'] };
     }
-    if (has(text, /\b(chef|kitchen|tandoor|wok|kadhai|cook)\b/) && !first) {
-      return { text: 'Our open kitchen is through the arch at the back. The kadhai and wok are both working, and the tandoor stays fired for Paneer Tikka. Tap Visit Kitchen to walk in.', chips: ['Best sellers?', 'Veg options?'] };
-    }
-
-    // --- price ---
-    if (has(text, /\b(price|cost|how much|rate|kitna|kitne)\b/)) {
-      if (first) return { text: `${line(first)}.`, chips: dishChips(first) };
-      return { text: 'Prices:\n' + menu.map(line).join('\n'), chips: ['Best sellers?'] };
+    if (has(text, /\b(chef|kitchen|tandoor|wok|kadhai|cook)\b/)) {
+      return { text: 'Our open kitchen is through the arch at the back. The kadhai, wok and clay tandoor are all live — tap **Visit Kitchen** to walk in!', chips: ['Best sellers?', 'Tandoor menu'] };
     }
 
-    // --- moods ---
-    const mood =
-      has(text, /\b(chatpata|something spicy)\b/) ? 'paneer-tikka' :
-      has(text, /\b(sweet|dessert|meetha)\b/) ? 'kala-jamun' :
-      has(text, /\b(drink|thirsty|beverage|cold|coffee)\b/) ? 'cold-coffee' :
-      has(text, /\b(snack|starter|light|tea time|chai)\b/) ? 'kg-pakoda' :
-      has(text, /\b(cheap|budget|affordable)\b/) ? 'hakka-noodles' : null;
-    if (mood && !first) {
-      const d = byId[mood];
-      showOnTable(d);
-      return { text: `Try the **${d.name}** (${f(d.price)}). ${d.desc}\nIt's on your plate now 👀`, chips: dishChips(d) };
+    // --- full menu / prices ---
+    if (has(text, /\b(menu|options|what do you have|dishes|items|khana|price|cost|rate|kitna)\b/)) {
+      hooks.openMenu && hooks.openMenu('All');
+      return {
+        text: `I've opened the full **${menu.length}-dish menu** 📖 Use the search bar, 🟢/🔴 filter, and category tabs to browse. Boneless ₹50 extra on non-veg items.`,
+        chips: ['Best sellers?', 'Starters', 'Chinese', 'Tandoor'],
+      };
     }
 
-    // --- a dish on its own ---
-    if (first) {
-      const spice = ['not spicy', 'mild', 'medium', 'spicy'][first.spice];
-      return { text: `${first.emoji} **${first.name}** — ${f(first.price)}${first.unit ? ` (${first.unit})` : ''}\n${first.desc}\n${first.veg ? 'Veg' : 'Non-veg'} · ${spice} · about ${first.prepMins} min.`, chips: dishChips(first) };
-    }
-
-    // --- info ---
-    if (has(text, /\b(menu|options|what do you have|dishes|items|khana)\b/)) {
-      hooks.openMenu && hooks.openMenu();
-      return { text: 'Opening the menu 📖\n' + menu.map(line).join('\n'), chips: ['Best sellers?'] };
-    }
+    // --- contact / location ---
     if (has(text, /\b(where|location|address|directions)\b/)) {
       return { text: `We're at ${KG.config.address}. 📍`, chips: ['Book this table'] };
     }
-    if (has(text, /\b(phone|call|number|contact|timing|timings|open|close|hours)\b/)) {
-      return { text: `Call or WhatsApp us on ${KG.config.phone} for timings and anything else. 📞`, chips: ['Book this table'] };
+    if (has(text, /\b(phone|call|number|contact|email|instagram|insta|timing|timings|open|close|hours)\b/)) {
+      return { text: `📞 ${KG.config.phone}\n✉️ ${KG.config.email}\n📸 @${KG.config.instagram}\nMessage us on WhatsApp for timings and bookings.`, chips: ['Book this table'] };
     }
 
     return {
-      text: "Sorry, I didn't catch that 🙈 I can suggest dishes, show them on your table in 3D, take your order or book a table.",
+      text: `I didn't catch that 🙈 Ask me for any of our ${menu.length} dishes by name (e.g. "Butter Chicken half", "Dal Makhni price", "Oreo Shake"), or browse categories like Starters, Chinese, Tandoor & Beverages!`,
       chips: Wt.quickChips,
     };
   }
@@ -228,14 +359,15 @@
   // Optional LLM brain
   // ---------------------------------------------------------------------------
   function systemPrompt() {
-    const menuText = menu.map((d) => `- id:${d.id} | ${d.name} | ${f(d.price)}${d.unit ? ' ' + d.unit : ''} | ${d.category} | ${d.veg ? 'veg' : 'non-veg'} | ${d.desc}`).join('\n');
+    const menuText = menu.map((d) => `- ${d.id} | ${d.name} | ${priceText(d)} | ${d.category} | ${d.veg ? 'veg' : 'non-veg'}${d.has3d ? ' | 3D' : ''}`).join('\n');
     const table = hooks.seatedTable && hooks.seatedTable();
     return `You are ${Wt.name}, a warm, concise waiter at ${KG.config.restaurantName} (${KG.config.tagline}, ${KG.config.address}).
-Only recommend items from this menu (prices in INR):
+Only recommend items from this official menu (INR):
 ${menuText}
+Boneless is ₹50 extra on non-veg Chinese & curry dishes.
 Guest is ${table ? 'seated at table ' + table : 'not seated yet'}. Current order: ${cartSummary() || 'empty'}.
-Trigger app actions with hidden tags: [ADD:<id>:<qty>] [REMOVE:<id>] [SHOW:<id>] (show dish in 3D) [CART] (open cart) [BOOK] (open booking).
-Keep replies under 60 words.`;
+Trigger app actions with hidden tags: [ADD:<id or id::half or id::full>:<qty>] [REMOVE:<id>] [SHOW:<id>] (only for 3D items) [CART] [BOOK].
+Keep replies under 70 words.`;
   }
 
   async function askLLM(text) {
@@ -251,9 +383,9 @@ Keep replies under 60 words.`;
     const data = await res.json();
     let reply = (data.choices && data.choices[0].message.content) || '';
     history.push({ role: 'assistant', content: reply });
-    reply = reply.replace(/\[ADD:([\w-]+):?(\d*)\]/g, (_, id, q) => { if (byId[id]) hooks.addToCart(id, parseInt(q || '1', 10)); return ''; });
-    reply = reply.replace(/\[REMOVE:([\w-]+)\]/g, (_, id) => { hooks.removeFromCart(id); return ''; });
-    reply = reply.replace(/\[SHOW:([\w-]+)\]/g, (_, id) => { if (byId[id]) hooks.previewDish(id); return ''; });
+    reply = reply.replace(/\[ADD:([\w:-]+):?(\d*)\]/g, (_, key, q) => { if (KG.resolveItem(key)) hooks.addToCart(key, parseInt(q || '1', 10)); return ''; });
+    reply = reply.replace(/\[REMOVE:([\w:-]+)\]/g, (_, key) => { hooks.removeFromCart(key); return ''; });
+    reply = reply.replace(/\[SHOW:([\w-]+)\]/g, (_, id) => { if (byId[id] && byId[id].has3d) hooks.previewDish(id); return ''; });
     reply = reply.replace(/\[CART\]/g, () => { hooks.openCart(); return ''; });
     reply = reply.replace(/\[BOOK\]/g, () => { hooks.bookTable(); return ''; });
     return { text: reply.trim(), chips: Wt.quickChips };
@@ -266,12 +398,12 @@ Keep replies under 60 words.`;
     } catch (e) {
       console.warn('[waiter] LLM unavailable, using built-in replies:', e);
     }
-    await new Promise((r) => setTimeout(r, 400 + Math.random() * 450)); // feels like typing
+    await new Promise((r) => setTimeout(r, 350 + Math.random() * 400));
     return rules(text);
   };
 
   Wt.greeting = () => ({
-    text: `Namaste! 🙏 I'm ${Wt.name}, your waiter. Ask me anything — or tap a glowing table to sit down and see dishes on your plate in 3D.`,
+    text: `Namaste! 🙏 I'm ${Wt.name}, your waiter. I know all ${menu.length} dishes on the Kitchen Garden menu — ask for prices, Half/Full options, or tap a glowing table to preview 3D dishes on your plate.`,
     chips: Wt.quickChips,
   });
 })();
