@@ -315,6 +315,7 @@
   U.openMenu = function (cat) {
     closeExplore();
     if (mobile()) { closeChat(); closeCart(); }
+    window.scrollTo(0, 0);
     if (cat && MENU_TABS().includes(cat)) {
       state.menuCategory = cat;
       state.menuSearch = '';
@@ -684,7 +685,7 @@
     marks.forEach((m, i) => {
       const el = layer.children[i];
       const p = KG.scene.project(m.pos);
-      if (!p || KG.scene.inKitchen() || KG.scene.getSeated()) { el.hidden = true; return; }
+      if (!p || KG.scene.inKitchen() || KG.scene.getSeated() || dinerId) { el.hidden = true; return; }
       el.hidden = false;
       el.style.left = p.x + 'px';
       el.style.top = p.y + 'px';

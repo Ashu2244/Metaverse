@@ -48,7 +48,11 @@
     KG.wantOpen = false;
     const view = $('#view');
     view.hidden = false;
-    requestAnimationFrame(() => document.body.classList.add('in-3d')); // next frame so the fade runs
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => {
+      document.body.classList.add('in-3d'); // next frame so the fade runs
+      window.scrollTo(0, 0);
+    });
 
     if (!built) {
       const curtain = $('#curtain');

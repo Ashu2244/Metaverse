@@ -144,32 +144,23 @@
       { x: 1.25, z: z0 + 5.3, hx: 0.38, hz: 0.38 }
     );
 
-    // Walker has no red backpack. The hiker model is the one wearing the red bag.
     const crew = [
-      { look: { skin: 0xb97a55, shirt: 0xf4f1ea, pants: 0x2a2a2e, hair: 0x1a100c, apron: 0xf3efe6 }, kind: 'walker', station: 0, spot: { x: -1.25, z: z0 + 4.15, face: 0 } },
-      { look: { skin: 0xa86d48, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1c120c, apron: 0xe8e2d6 }, kind: 'walker', station: 2, spot: { x: 1.25, z: z0 + 4.15, face: 0.12 } },
-      { look: { skin: 0xc48a62, shirt: 0xf4f1ea, pants: 0x2c241c, hair: 0x140e0a, apron: 0xf0ebe2 }, kind: 'walker', station: 1, spot: { x: 0.08, z: z0 + 4.05, face: 0.04 } },
-      { look: { skin: 0xb07a52, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1a120c, apron: 0xece6da }, kind: 'walker', station: 3, spot: { x: -1.52, z: z0 + 3.15, face: -1.35 } },
+      { look: { skin: 0xb97e57, cheek: 0xac6d4d, shirt: 0xf4f1ea, pants: 0x26282e, hair: 0x1a120d, apron: 0xf0ece2, mustache: true }, station: 0, spot: { x: -1.25, z: z0 + 4.15, face: 0 } },
+      { look: { female: true, skin: 0xd4a482, cheek: 0xc48668, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1e140e, apron: 0xeae5da, longHair: true, bun: true }, station: 2, spot: { x: 1.25, z: z0 + 4.15, face: 0.12 } },
+      { look: { skin: 0xa86f4c, cheek: 0x995e3f, shirt: 0xf4f1ea, pants: 0x282420, hair: 0x140e0a, apron: 0xeee9df, beard: true, mustache: true }, station: 1, spot: { x: 0.08, z: z0 + 4.05, face: 0.04 } },
+      { look: { skin: 0xc48c64, cheek: 0xb47654, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1a120c, apron: 0xece6da, shortSleeve: true }, station: 3, spot: { x: -1.52, z: z0 + 3.15, face: -1.35 } },
     ];
     function placeChef(member) {
       const st = stations[member.station];
-      const chef = KG.people.makeChef(member.look, member.kind);
+      const chef = KG.people.makeChef(member.look);
       chef.root.position.set(member.spot.x, 0, member.spot.z);
       chef.root.rotation.y = member.spot.face;
       const hat = new T.Group();
-      hat.add(mesh(new T.CylinderGeometry(0.11, 0.12, 0.16, 12), std(0xf7f4ee, 0.7), 0, 0.16, 0, false));
-      hat.add(mesh(new T.CylinderGeometry(0.14, 0.14, 0.03, 12), std(0xf7f4ee, 0.7), 0, 0.07, 0, false));
-      if (chef.gltf && chef.bones && chef.bones.head) {
-        hat.position.set(0, 0.1, 0.01);
-        hat.scale.setScalar(0.92);
-        chef.bones.head.add(hat);
-        if (chef.bones.chest) {
-          const apron = mesh(new T.BoxGeometry(0.26, 0.4, 0.025), std(member.look.apron, 0.82), 0, -0.08, 0.11, false);
-          chef.bones.chest.add(apron);
-        }
-      } else {
-        chef.neck.add(hat);
-      }
+      const toque = std(0xf7f4ee, 0.86);
+      hat.add(mesh(new T.CylinderGeometry(0.105, 0.102, 0.075, 16), toque, 0, 0.125, 0, false));
+      hat.add(mesh(new T.SphereGeometry(0.115, 16, 10), toque, 0, 0.185, 0, false));
+      hat.children[1].scale.set(1.04, 0.68, 1.04);
+      chef.head.add(hat);
       chef.root.userData.chefId = st.id;
       return chef;
     }
@@ -179,17 +170,7 @@
       chefs.push({ chef, station: stations[member.station], phase: i * 1.7, member });
       ctx.obstacles.push({ x: member.spot.x, z: member.spot.z, hx: 0.32, hz: 0.32 });
     });
-    K.upgradeModels = function () {
-      chefs.forEach((c) => {
-        if (c.chef.gltf) return;
-        if (!KG.assets || !KG.assets.characters || !KG.assets.characters[c.member.kind]) return;
-        const chef = placeChef(c.member);
-        if (!chef.gltf) return;
-        KG.scene.remove(c.chef.root);
-        KG.scene.add(chef.root, () => K.onChef && K.onChef(c.station.id));
-        c.chef = chef;
-      });
-    };
+    K.upgradeModels = function () {};
 
     const cap = mobile ? 18 : 30;
     for (let i = 0; i < cap; i++) {
@@ -510,35 +491,26 @@
 
     chefs.forEach((c) => {
       const { chef, station } = c;
-      if (chef.gltf) {
-        chef.mixer && chef.mixer.update(dt);
-        const elbow = chef.bones && chef.bones.forearm_R;
-        if (elbow) {
-          const cook = station.kind === 'wok' ? Math.sin(time * 7) * 0.18 : Math.sin(time * 2.4 + c.phase) * 0.08;
-          elbow.quaternion.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -0.35 + cook));
-        }
-        if (chef.bones && chef.bones.neck) chef.bones.neck.rotation.y += Math.sin(time * 0.6 + c.phase) * 0.12;
-        if (c.burst) {
-          c.burst = Math.max(0, c.burst - dt);
-          chef.root.scale.setScalar(1 + Math.sin((1 - c.burst) * 22) * 0.045 * c.burst);
-        } else if (chef.root.scale.x !== 1) chef.root.scale.setScalar(1);
-        return;
-      }
+      KG.people && KG.people.updateBlink && KG.people.updateBlink(chef, dt);
       const arm = chef.arms[1];
       if (station.kind === 'curry') {
-        arm.shoulder.rotation.x = -0.9 + Math.sin(time * 3.2 + c.phase) * 0.25;
-        arm.elbow.rotation.x = -0.8;
+        arm.shoulder.rotation.x = -0.88 + Math.sin(time * 3.0 + c.phase) * 0.22;
+        arm.elbow.rotation.x = -0.78;
       } else if (station.kind === 'tandoor') {
-        arm.shoulder.rotation.x = -1.1 + Math.sin(time * 1.6) * 0.15;
-        arm.shoulder.rotation.z = 0.4;
-        arm.elbow.rotation.x = -0.4;
+        arm.shoulder.rotation.x = -1.05 + Math.sin(time * 1.5) * 0.14;
+        arm.shoulder.rotation.z = 0.38;
+        arm.elbow.rotation.x = -0.42;
+      } else if (station.kind === 'prep') {
+        arm.shoulder.rotation.x = -0.75 + Math.sin(time * 4.5) * 0.16;
+        arm.elbow.rotation.x = -0.65;
+        chef.arms[0].shoulder.rotation.x = -0.7;
       } else {
-        arm.shoulder.rotation.x = -0.7 + Math.sin(time * 7) * 0.35;
-        arm.elbow.rotation.x = -0.5 + Math.sin(time * 7) * 0.2;
-        chef.arms[0].shoulder.rotation.x = -0.6 + Math.cos(time * 7) * 0.2;
+        arm.shoulder.rotation.x = -0.68 + Math.sin(time * 6.5) * 0.3;
+        arm.elbow.rotation.x = -0.48 + Math.sin(time * 6.5) * 0.18;
+        chef.arms[0].shoulder.rotation.x = -0.58 + Math.cos(time * 6.5) * 0.18;
       }
-      chef.neck.rotation.y = Math.sin(time * 0.6 + c.phase) * 0.2;
-      chef.body.position.y = Math.sin(time * 1.4 + c.phase) * 0.008;
+      chef.neck.rotation.y = Math.sin(time * 0.55 + c.phase) * 0.18;
+      chef.body.position.y = Math.sin(time * 1.4 + c.phase) * 0.007;
     });
   }
 
