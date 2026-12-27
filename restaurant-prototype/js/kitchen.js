@@ -126,6 +126,7 @@
     ctx.obstacles.push({ x: 0, z: z0 + 6.15, hx: 4.2, hz: 0.45 });
 
     dressKitchen(z0, ctx, steel, steelDark);
+    buildOrderTV(z0, steelDark);
 
     const fill = new T.PointLight(0xffe2b8, mobile ? 1.15 : 1.7, 9, 1.6);
     fill.position.set(0, 2.8, z0 + 3.4);
@@ -208,36 +209,39 @@
     }
 
     // Prep benches sit in the visit-camera frame, not only against the far walls.
+    // Bench body: h=0.88 @ y=0.44; top slab: h=0.04 @ y=0.90 -> EXACT TOP = 0.92
+    const PT = 0.92;
     [[-2.55, z0 + 3.55], [2.55, z0 + 3.55]].forEach(([x, z], side) => {
       scene.add(mesh(new T.BoxGeometry(1.15, 0.88, 2.15), steel, x, 0.44, z));
       scene.add(mesh(new T.BoxGeometry(1.2, 0.04, 2.2), steelDark, x, 0.9, z, false));
       ctx.obstacles.push({ x, z, hx: 0.65, hz: 1.12 });
-      scene.add(mesh(new T.BoxGeometry(0.5, 0.04, 0.34), board, x, 0.95, z - 0.72, false));
-      scene.add(mesh(new T.BoxGeometry(0.22, 0.016, 0.04), std(0x2a2a2e, 0.35, 0.7), x + 0.16, 0.98, z - 0.72, false));
+      scene.add(mesh(new T.BoxGeometry(0.5, 0.04, 0.34), board, x, PT + 0.02, z - 0.72, false));
+      scene.add(mesh(new T.BoxGeometry(0.22, 0.016, 0.04), std(0x2a2a2e, 0.35, 0.7), x + 0.16, PT + 0.04 + 0.008, z - 0.72, false));
       for (let i = 0; i < 5; i++) {
-        scene.add(mesh(new T.CylinderGeometry(0.14, 0.14, 0.022, 14), ceramic, x - 0.22, 0.96 + i * 0.024, z + 0.08, false));
+        scene.add(mesh(new T.CylinderGeometry(0.14, 0.14, 0.022, 14), ceramic, x - 0.22, PT + 0.011 + i * 0.022, z + 0.08, false));
       }
-      scene.add(mesh(new T.CylinderGeometry(0.13, 0.11, 0.15, 12), std(0xc45a22, 0.45), x + 0.26, 1.01, z + 0.42, false));
-      scene.add(mesh(new T.CylinderGeometry(0.17, 0.15, 0.08, 14), iron, x + 0.16, 0.97, z - 0.22, false));
-      scene.add(mesh(new T.SphereGeometry(0.1, 10, 8), std(side ? 0xd8a03a : 0xc4452d, 0.55), x - 0.02, 1.02, z - 0.42, false));
-      scene.add(mesh(new T.SphereGeometry(0.09, 10, 8), std(0x3f8a32, 0.55), x + 0.12, 1.01, z - 0.34, false));
-      scene.add(mesh(new T.SphereGeometry(0.08, 10, 8), std(0xf0e2b0, 0.55), x - 0.16, 1.01, z - 0.28, false));
-      scene.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.16, 10), std(0xd4b24a, 0.35, 0.4), x - 0.38, 1.02, z + 0.52, false));
-      scene.add(mesh(new T.BoxGeometry(0.28, 0.12, 0.18), std(0x6f9a3a, 0.55), x + 0.28, 0.99, z + 0.72, false));
+      scene.add(mesh(new T.CylinderGeometry(0.13, 0.11, 0.15, 12), std(0xc45a22, 0.45), x + 0.26, PT + 0.075, z + 0.42, false));
+      scene.add(mesh(new T.CylinderGeometry(0.17, 0.15, 0.08, 14), iron, x + 0.16, PT + 0.04, z - 0.22, false));
+      scene.add(mesh(new T.SphereGeometry(0.085, 10, 8), std(side ? 0xd8a03a : 0xc4452d, 0.55), x - 0.02, PT + 0.085, z - 0.42, false));
+      scene.add(mesh(new T.SphereGeometry(0.078, 10, 8), std(0x3f8a32, 0.55), x + 0.12, PT + 0.078, z - 0.34, false));
+      scene.add(mesh(new T.SphereGeometry(0.072, 10, 8), std(0xf0e2b0, 0.55), x - 0.16, PT + 0.072, z - 0.28, false));
+      scene.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.16, 10), std(0xd4b24a, 0.35, 0.4), x - 0.38, PT + 0.08, z + 0.52, false));
+      scene.add(mesh(new T.BoxGeometry(0.28, 0.12, 0.18), std(0x6f9a3a, 0.55), x + 0.28, PT + 0.06, z + 0.72, false));
       if (!mobile || side === 0) {
-        scene.add(mesh(new T.CylinderGeometry(0.07, 0.07, 0.16, 10), std(0xc9a227, 0.35, 0.4), x + 0.22, 1.01, z + 0.62, false));
+        scene.add(mesh(new T.CylinderGeometry(0.07, 0.07, 0.16, 10), std(0xc9a227, 0.35, 0.4), x + 0.22, PT + 0.08, z + 0.62, false));
       }
     });
 
-    // Wall-side storage still fills the room when the guest looks around.
+    // Wall-side storage cabinets: h=1.55 @ y=0.775; top slab: h=0.04 @ y=1.57 -> EXACT TOP = 1.59
+    const ST = 1.59;
     [[-3.85, z0 + 4.55], [3.85, z0 + 4.55]].forEach(([x, z]) => {
-      scene.add(mesh(new T.BoxGeometry(0.7, 1.55, 1.7), steelDark, x, 0.78, z));
+      scene.add(mesh(new T.BoxGeometry(0.7, 1.55, 1.7), steelDark, x, 0.775, z));
       scene.add(mesh(new T.BoxGeometry(0.74, 0.04, 1.74), steel, x, 1.57, z, false));
       ctx.obstacles.push({ x, z, hx: 0.42, hz: 0.9 });
-      scene.add(mesh(new T.CylinderGeometry(0.12, 0.11, 0.16, 12), iron, x, 1.68, z - 0.35, false));
-      scene.add(mesh(new T.CylinderGeometry(0.1, 0.1, 0.18, 12), steel, x, 1.69, z + 0.15, false));
+      scene.add(mesh(new T.CylinderGeometry(0.12, 0.11, 0.16, 12), iron, x, ST + 0.08, z - 0.35, false));
+      scene.add(mesh(new T.CylinderGeometry(0.1, 0.1, 0.18, 12), steel, x, ST + 0.09, z + 0.15, false));
       for (let i = 0; i < 4; i++) {
-        scene.add(mesh(new T.CylinderGeometry(0.11, 0.11, 0.018, 12), ceramic, x, 1.62 + i * 0.02, z + 0.5, false));
+        scene.add(mesh(new T.CylinderGeometry(0.11, 0.11, 0.018, 12), ceramic, x, ST + 0.009 + i * 0.018, z + 0.5, false));
       }
     });
 
@@ -263,35 +267,35 @@
       scene.add(mesh(new T.BoxGeometry(0.42, 0.025, 0.3), steel, -2.85, 0.04 + i * 0.028, z0 + 4.85, false));
     }
 
-    // Back-wall shelves with pots, plates and masala jars.
+    // Back-wall shelves with pots, plates and masala jars (exact tops: 2.0425, 2.4425, 2.8025).
     const shelf = std(0x8d9094, 0.4, 0.55);
     [-3.15, 0, 3.15].forEach((x, s) => {
       scene.add(mesh(new T.BoxGeometry(1.7, 0.045, 0.3), shelf, x, 2.02, z0 + 6.88, false));
       scene.add(mesh(new T.BoxGeometry(1.7, 0.045, 0.3), shelf, x, 2.42, z0 + 6.88, false));
       scene.add(mesh(new T.BoxGeometry(1.7, 0.045, 0.3), shelf, x, 2.78, z0 + 6.88, false));
-      scene.add(mesh(new T.CylinderGeometry(0.16, 0.14, 0.16, 12), iron, x - 0.45, 2.14, z0 + 6.88, false));
-      scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.2, 12), steel, x - 0.12, 2.16, z0 + 6.88, false));
-      scene.add(mesh(new T.CylinderGeometry(0.14, 0.12, 0.12, 12), std(0xb8733a, 0.65), x + 0.48, 2.12, z0 + 6.88, false));
+      scene.add(mesh(new T.CylinderGeometry(0.16, 0.14, 0.16, 12), iron, x - 0.45, 2.1225, z0 + 6.88, false));
+      scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.2, 12), steel, x - 0.12, 2.1425, z0 + 6.88, false));
+      scene.add(mesh(new T.CylinderGeometry(0.14, 0.12, 0.12, 12), std(0xb8733a, 0.65), x + 0.48, 2.1025, z0 + 6.88, false));
       for (let i = 0; i < (mobile ? 4 : 6); i++) {
-        scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.02, 12), ceramic, x + 0.22, 2.07 + i * 0.022, z0 + 6.88, false));
+        scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.02, 12), ceramic, x + 0.22, 2.0525 + i * 0.02, z0 + 6.88, false));
       }
       const spices = [0xc45a22, 0xd8b24a, 0x7a9a3a, 0xa33b2a, 0xe8dcc8];
       spices.slice(0, mobile ? 4 : 5).forEach((col, i) => {
-        scene.add(mesh(new T.CylinderGeometry(0.05, 0.05, 0.14, 8), std(col, 0.4), x - 0.55 + i * 0.14, 2.52, z0 + 6.88, false));
-        scene.add(mesh(new T.CylinderGeometry(0.045, 0.045, 0.12, 8), std(spices[(i + 2) % 5], 0.4), x - 0.5 + i * 0.16, 2.88, z0 + 6.88, false));
+        scene.add(mesh(new T.CylinderGeometry(0.05, 0.05, 0.14, 8), std(col, 0.4), x - 0.55 + i * 0.14, 2.5125, z0 + 6.88, false));
+        scene.add(mesh(new T.CylinderGeometry(0.045, 0.045, 0.12, 8), std(spices[(i + 2) % 5], 0.4), x - 0.5 + i * 0.16, 2.8625, z0 + 6.88, false));
       });
       if (s === 1) {
-        scene.add(mesh(new T.BoxGeometry(0.28, 0.08, 0.18), std(0x3a2a1c, 0.6), x + 0.5, 2.1, z0 + 6.88, false));
+        scene.add(mesh(new T.BoxGeometry(0.28, 0.08, 0.18), std(0x3a2a1c, 0.6), x + 0.5, 2.0825, z0 + 6.88, false));
       }
     });
 
-    // Side-wall shelves so the tiled walls do not read empty.
+    // Side-wall shelves (exact tops: 1.87, 2.30).
     [-1, 1].forEach((s) => {
       scene.add(mesh(new T.BoxGeometry(0.28, 0.04, 1.8), shelf, s * 4.28, 1.85, z0 + 3.4, false));
       scene.add(mesh(new T.BoxGeometry(0.28, 0.04, 1.8), shelf, s * 4.28, 2.28, z0 + 3.4, false));
       for (let i = 0; i < 4; i++) {
-        scene.add(mesh(new T.CylinderGeometry(0.09, 0.08, 0.12, 10), i % 2 ? iron : steel, s * 4.22, 1.95, z0 + 2.7 + i * 0.38, false));
-        scene.add(mesh(new T.CylinderGeometry(0.045, 0.045, 0.12, 8), std(veg[i], 0.4), s * 4.22, 2.38, z0 + 2.75 + i * 0.36, false));
+        scene.add(mesh(new T.CylinderGeometry(0.09, 0.08, 0.12, 10), i % 2 ? iron : steel, s * 4.22, 1.93, z0 + 2.7 + i * 0.38, false));
+        scene.add(mesh(new T.CylinderGeometry(0.045, 0.045, 0.12, 8), std(veg[i], 0.4), s * 4.22, 2.36, z0 + 2.75 + i * 0.36, false));
       }
     });
 
@@ -302,25 +306,26 @@
       scene.add(mesh(new T.BoxGeometry(0.2, 0.62, 0.2), steelDark, x, 2.95, z0 + 5.72, false));
     });
 
-    // Working clutter on the back counter, between and beside the stations.
+    // Working clutter on the back counter (top slab: h=0.04 @ y=0.91 -> EXACT TOP = 0.93).
+    const BT = 0.93;
     [-3.35, -2.55, 2.55, 3.35].forEach((x, n) => {
-      scene.add(mesh(new T.CylinderGeometry(0.15, 0.13, 0.13, 14), n % 2 ? iron : steel, x, 1.01, z0 + 6.15, false));
-      scene.add(mesh(new T.CylinderGeometry(0.16, 0.16, 0.02, 14), steelDark, x, 1.09, z0 + 6.15, false));
+      scene.add(mesh(new T.CylinderGeometry(0.15, 0.13, 0.13, 14), n % 2 ? iron : steel, x, BT + 0.065, z0 + 6.15, false));
+      scene.add(mesh(new T.CylinderGeometry(0.16, 0.16, 0.02, 14), steelDark, x, BT + 0.14, z0 + 6.15, false));
       for (let i = 0; i < 4; i++) {
-        scene.add(mesh(new T.CylinderGeometry(0.1, 0.1, 0.018, 12), ceramic, x + (x < 0 ? 0.32 : -0.32), 0.95 + i * 0.02, z0 + 6.02, false));
+        scene.add(mesh(new T.CylinderGeometry(0.1, 0.1, 0.018, 12), ceramic, x + (x < 0 ? 0.32 : -0.32), BT + 0.009 + i * 0.018, z0 + 6.02, false));
       }
     });
-    scene.add(mesh(new T.BoxGeometry(0.36, 0.025, 0.24), board, -1.95, 0.95, z0 + 5.95, false));
-    scene.add(mesh(new T.BoxGeometry(0.32, 0.025, 0.22), board, 1.95, 0.95, z0 + 5.95, false));
-    scene.add(mesh(new T.CylinderGeometry(0.08, 0.07, 0.09, 10), std(0xc45a22, 0.45), 2.15, 0.98, z0 + 5.95, false));
-    scene.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.1, 10), std(0xd8b24a, 0.4), -2.15, 0.99, z0 + 6.05, false));
+    scene.add(mesh(new T.BoxGeometry(0.36, 0.025, 0.24), board, -1.95, BT + 0.0125, z0 + 5.95, false));
+    scene.add(mesh(new T.BoxGeometry(0.32, 0.025, 0.22), board, 1.95, BT + 0.0125, z0 + 5.95, false));
+    scene.add(mesh(new T.CylinderGeometry(0.08, 0.07, 0.09, 10), std(0xc45a22, 0.45), 2.15, BT + 0.045, z0 + 5.95, false));
+    scene.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.1, 10), std(0xd8b24a, 0.4), -2.15, BT + 0.05, z0 + 6.05, false));
     [-0.72, 0.72].forEach((x) => {
-      scene.add(mesh(new T.CylinderGeometry(0.12, 0.1, 0.1, 12), iron, x, 0.99, z0 + 6.2, false));
-      scene.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.08, 10), std(0x6f9a3a, 0.5), x + 0.22, 0.98, z0 + 6.05, false));
-      scene.add(mesh(new T.SphereGeometry(0.07, 8, 6), std(0xc4452d, 0.55), x - 0.18, 0.99, z0 + 6.05, false));
+      scene.add(mesh(new T.CylinderGeometry(0.12, 0.1, 0.1, 12), iron, x, BT + 0.05, z0 + 6.2, false));
+      scene.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.08, 10), std(0x6f9a3a, 0.5), x + 0.22, BT + 0.04, z0 + 6.05, false));
+      scene.add(mesh(new T.SphereGeometry(0.07, 8, 6), std(0xc4452d, 0.55), x - 0.18, BT + 0.07, z0 + 6.05, false));
     });
-    scene.add(mesh(new T.BoxGeometry(0.22, 0.16, 0.16), std(0x3f8a32, 0.55), 0, 1.02, z0 + 6.18, false));
-    scene.add(mesh(new T.CylinderGeometry(0.06, 0.05, 0.12, 10), std(0xe8dcc0, 0.5), 0.28, 1.0, z0 + 6.12, false));
+    scene.add(mesh(new T.BoxGeometry(0.22, 0.16, 0.16), std(0x3f8a32, 0.55), 0, BT + 0.08, z0 + 6.18, false));
+    scene.add(mesh(new T.CylinderGeometry(0.06, 0.05, 0.12, 10), std(0xe8dcc0, 0.5), 0.28, BT + 0.06, z0 + 6.12, false));
 
     // Hanging rails with ladles, pans and a ticket clip.
     [-1.55, 1.55].forEach((railX) => {
@@ -343,40 +348,57 @@
     scene.add(mesh(new T.BoxGeometry(0.18, 0.18, 0.04), std(0x1d1d22, 0.4), 3.95, 2.05, z0 + 6.4, false));
     scene.add(mesh(new T.CircleGeometry(0.07, 16), std(0xf4f1ea, 0.4), 3.95, 2.05, z0 + 6.37, false));
 
-    // Pass window ledge facing the hall, with ready plates.
+    // Pass window ledge facing the hall (h=0.06 @ y=1.08 -> EXACT TOP = 1.11).
+    const LT = 1.11;
     scene.add(mesh(new T.BoxGeometry(2.2, 0.06, 0.28), steel, 0, 1.08, z0 + 0.42, false));
-    scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.02, 14), ceramic, -0.4, 1.13, z0 + 0.42, false));
-    scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.02, 14), ceramic, 0.15, 1.13, z0 + 0.42, false));
-    scene.add(mesh(new T.CylinderGeometry(0.05, 0.045, 0.05, 10), std(0xc45a22, 0.4), -0.4, 1.16, z0 + 0.42, false));
-    scene.add(mesh(new T.CylinderGeometry(0.05, 0.045, 0.04, 10), std(0xe8d7a8, 0.5), 0.15, 1.16, z0 + 0.42, false));
+    scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.02, 14), ceramic, -0.4, LT + 0.01, z0 + 0.42, false));
+    scene.add(mesh(new T.CylinderGeometry(0.12, 0.12, 0.02, 14), ceramic, 0.15, LT + 0.01, z0 + 0.42, false));
+    scene.add(mesh(new T.CylinderGeometry(0.05, 0.045, 0.05, 10), std(0xc45a22, 0.4), -0.4, LT + 0.045, z0 + 0.42, false));
+    scene.add(mesh(new T.CylinderGeometry(0.05, 0.045, 0.04, 10), std(0xe8d7a8, 0.5), 0.15, LT + 0.04, z0 + 0.42, false));
 
-    const peel = mesh(new T.BoxGeometry(0.14, 0.02, 0.62), wood, 0.58, 0.03, z0 + 4.7, false);
+    const peel = mesh(new T.BoxGeometry(0.14, 0.02, 0.62), wood, 0.58, 0.01, z0 + 4.7, false);
     peel.rotation.y = 0.4;
     scene.add(peel);
+  }
+
+  /** Commercial stainless-steel stove cabinet so burners, kadhai & wok sit flush. */
+  function stoveBase(g) {
+    const steel = std(0xb8bcc2, 0.3, 0.82);
+    const steelDark = std(0x6e737a, 0.38, 0.78);
+    // Body: y = 0..0.86; top slab: y = 0.86..0.90 (EXACT TOP = 0.90)
+    g.add(mesh(new T.BoxGeometry(0.84, 0.86, 0.66), steel, 0, 0.43, 0));
+    g.add(mesh(new T.BoxGeometry(0.88, 0.04, 0.70), steelDark, 0, 0.88, 0, false));
+    // Front dial knobs
+    [-0.22, 0, 0.22].forEach((kx) => {
+      const knob = mesh(new T.CylinderGeometry(0.032, 0.032, 0.04, 10), std(0x1c1c20, 0.4, 0.5), kx, 0.74, -0.34, false);
+      knob.rotation.x = Math.PI / 2;
+      g.add(knob);
+    });
   }
 
   function curryStation(x, z) {
     const g = new T.Group();
     g.position.set(x, 0, z);
-    const burner = mesh(new T.CylinderGeometry(0.16, 0.18, 0.06, 16), std(0x222226, 0.4, 0.6), 0, 0.93, 0);
-    const flame = mesh(new T.CylinderGeometry(0.07, 0.1, 0.05, 12), new T.MeshBasicMaterial({ color: 0x4aa3ff }), 0, 0.98, 0);
+    stoveBase(g);
+    const burner = mesh(new T.CylinderGeometry(0.17, 0.19, 0.06, 16), std(0x222226, 0.45, 0.65), 0, 0.93, 0);
+    const flame = mesh(new T.CylinderGeometry(0.075, 0.10, 0.045, 12), new T.MeshBasicMaterial({ color: 0x4aa3ff }), 0, 0.965, 0);
     flame.castShadow = false;
-    const kadhai = mesh(new T.SphereGeometry(0.2, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), std(0x3a3a3e, 0.35, 0.8), 0, 1.02, 0);
+    const kadhai = mesh(new T.SphereGeometry(0.19, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), std(0x3a3a3e, 0.35, 0.8), 0, 1.14, 0);
     kadhai.rotation.x = Math.PI;
-    const gravy = mesh(new T.CylinderGeometry(0.15, 0.15, 0.03, 16), std(0xc45a22, 0.35), 0, 1.08, 0);
-    const ladle = mesh(new T.CylinderGeometry(0.012, 0.012, 0.32, 6), std(0xd0d0d0, 0.3, 0.9), 0.08, 1.22, 0);
-    ladle.rotation.z = 0.5;
+    const gravy = mesh(new T.CylinderGeometry(0.155, 0.145, 0.025, 16), std(0xc45a22, 0.35), 0, 1.07, 0);
+    const ladle = mesh(new T.CylinderGeometry(0.011, 0.011, 0.30, 6), std(0xd0d0d0, 0.3, 0.9), 0.07, 1.20, 0);
+    ladle.rotation.z = 0.48;
     g.add(burner, flame, kadhai, gravy, ladle);
-    g.add(mesh(new T.CylinderGeometry(0.08, 0.07, 0.08, 10), std(0xe8dcc0, 0.5), -0.28, 0.98, 0.12, false));
-    g.add(mesh(new T.CylinderGeometry(0.06, 0.05, 0.07, 10), std(0x6f9a3a, 0.5), 0.26, 0.97, 0.1, false));
+    g.add(mesh(new T.CylinderGeometry(0.08, 0.07, 0.08, 10), std(0xe8dcc0, 0.5), -0.30, 0.94, 0.14, false));
+    g.add(mesh(new T.CylinderGeometry(0.06, 0.05, 0.07, 10), std(0x6f9a3a, 0.5), 0.30, 0.935, 0.14, false));
     scene.add(g);
     const glow = new T.PointLight(0x6eb6ff, 0.7, 2.2, 2);
-    glow.position.set(x, 1.15, z);
+    glow.position.set(x, 1.12, z);
     scene.add(glow);
     return {
       id: 'curry', name: 'Ramesh', role: 'Curry station',
       line: 'Kadhai paneer is simmering — fresh batch in about 12 minutes!',
-      x, y: 1.15, z, flame, glow, tool: ladle, kind: 'curry',
+      x, y: 1.12, z, flame, glow, tool: ladle, kind: 'curry',
     };
   }
 
@@ -384,51 +406,166 @@
     const g = new T.Group();
     g.position.set(x, 0, z);
     const clay = std(0xb56a3a, 0.85);
-    const body = mesh(new T.CylinderGeometry(0.38, 0.46, 1.05, 18), clay, 0, 0.55, 0);
-    const mouth = mesh(new T.CylinderGeometry(0.22, 0.28, 0.08, 16), std(0x2a1208, 0.9), 0, 1.08, 0);
-    const ember = mesh(new T.CircleGeometry(0.2, 16), new T.MeshBasicMaterial({ color: 0xff6a22 }), 0, 1.05, 0);
+    const body = mesh(new T.CylinderGeometry(0.38, 0.46, 1.04, 18), clay, 0, 0.52, 0);
+    const mouth = mesh(new T.CylinderGeometry(0.22, 0.28, 0.08, 16), std(0x2a1208, 0.9), 0, 1.05, 0);
+    const ember = mesh(new T.CircleGeometry(0.2, 16), new T.MeshBasicMaterial({ color: 0xff6a22 }), 0, 1.02, 0);
     ember.rotation.x = -Math.PI / 2;
     ember.castShadow = false;
     g.add(body, mouth, ember);
     for (let i = 0; i < 3; i++) {
-      const sk = mesh(new T.CylinderGeometry(0.008, 0.008, 0.55, 5), std(0xc9a36a, 0.7), -0.08 + i * 0.08, 1.28, 0.05);
+      const sk = mesh(new T.CylinderGeometry(0.008, 0.008, 0.55, 5), std(0xc9a36a, 0.7), -0.08 + i * 0.08, 1.24, 0.05);
       sk.rotation.z = 0.15;
       g.add(sk);
-      g.add(mesh(new T.BoxGeometry(0.05, 0.05, 0.05), std(0xe0a15a, 0.6), -0.08 + i * 0.08, 1.12, 0.05));
+      g.add(mesh(new T.BoxGeometry(0.05, 0.05, 0.05), std(0xe0a15a, 0.6), -0.08 + i * 0.08, 1.10, 0.05));
     }
     scene.add(g);
     const glow = new T.PointLight(0xff7a32, 1.4, 3.2, 1.8);
-    glow.position.set(x, 1.3, z);
+    glow.position.set(x, 1.26, z);
     scene.add(glow);
     return {
       id: 'tandoor', name: 'Iqbal', role: 'Tandoor station',
       line: 'Tandoor garam hai — Paneer Tikka abhi nikal raha hoon.',
-      x, y: 1.2, z, flame: ember, glow, kind: 'tandoor',
+      x, y: 1.18, z, flame: ember, glow, kind: 'tandoor',
     };
   }
 
   function wokStation(x, z) {
     const g = new T.Group();
     g.position.set(x, 0, z);
-    const burner = mesh(new T.CylinderGeometry(0.18, 0.2, 0.07, 16), std(0x1c1c20, 0.4, 0.7), 0, 0.94, 0);
-    const flame = mesh(new T.ConeGeometry(0.12, 0.22, 10), new T.MeshBasicMaterial({ color: 0xffb040 }), 0, 1.1, 0);
+    stoveBase(g);
+    const burner = mesh(new T.CylinderGeometry(0.18, 0.2, 0.07, 16), std(0x1c1c20, 0.45, 0.72), 0, 0.935, 0);
+    const flame = mesh(new T.ConeGeometry(0.11, 0.18, 10), new T.MeshBasicMaterial({ color: 0xffb040 }), 0, 1.03, 0);
     flame.castShadow = false;
     const wok = new T.Group();
-    wok.add(mesh(new T.SphereGeometry(0.22, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), std(0x2c2c30, 0.3, 0.85), 0, 0, 0));
+    wok.add(mesh(new T.SphereGeometry(0.21, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), std(0x2c2c30, 0.3, 0.85), 0, 0, 0));
     wok.children[0].rotation.x = Math.PI;
     wok.position.set(0, 1.16, 0);
     g.add(burner, flame, wok);
-    g.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.06, 10), std(0xf0e2b8, 0.55), -0.28, 0.97, 0.12, false));
-    g.add(mesh(new T.BoxGeometry(0.16, 0.04, 0.1), std(0x6f9a3a, 0.6), 0.26, 0.96, 0.08, false));
+    g.add(mesh(new T.CylinderGeometry(0.07, 0.06, 0.06, 10), std(0xf0e2b8, 0.55), -0.30, 0.93, 0.14, false));
+    g.add(mesh(new T.BoxGeometry(0.16, 0.04, 0.1), std(0x6f9a3a, 0.6), 0.30, 0.92, 0.12, false));
     scene.add(g);
     const glow = new T.PointLight(0xff9a3a, 1.1, 2.6, 1.8);
-    glow.position.set(x, 1.25, z);
+    glow.position.set(x, 1.18, z);
     scene.add(glow);
     return {
       id: 'wok', name: 'Mei', role: 'Wok station',
       line: 'Hakka Noodles on the wok — high flame, two minutes!',
-      x, y: 1.25, z, flame, glow, tool: wok, kind: 'wok',
+      x, y: 1.2, z, flame, glow, tool: wok, kind: 'wok',
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Live "Upcoming Orders" Kitchen Display System (KDS) TV Screen
+  // ---------------------------------------------------------------------------
+  let kdsCanvas, kdsCtx, kdsTex, kdsTick = 0;
+
+  function buildOrderTV(z0, steelDark) {
+    kdsCanvas = document.createElement('canvas');
+    kdsCanvas.width = 640;
+    kdsCanvas.height = 360;
+    kdsCtx = kdsCanvas.getContext('2d');
+    kdsTex = new T.CanvasTexture(kdsCanvas);
+    kdsTex.colorSpace = T.SRGBColorSpace;
+    kdsTex.anisotropy = 4;
+
+    const tv = new T.Group();
+    tv.position.set(0, 2.52, z0 + 6.45);
+    tv.rotation.y = Math.PI;
+
+    [-0.52, 0.52].forEach((px) => {
+      tv.add(mesh(new T.CylinderGeometry(0.022, 0.022, 0.86, 8), steelDark, px, 0.43, -0.06, false));
+    });
+    tv.add(mesh(new T.BoxGeometry(1.64, 0.94, 0.06), std(0x141418, 0.35, 0.4), 0, 0, -0.03, false));
+    const screen = new T.Mesh(
+      new T.PlaneGeometry(1.52, 0.84),
+      new T.MeshBasicMaterial({ map: kdsTex, toneMapped: false })
+    );
+    screen.position.z = 0.005;
+    tv.add(screen);
+    scene.add(tv);
+
+    renderKDS();
+    if (KG.cart && KG.cart.onChange) KG.cart.onChange(renderKDS);
+    setInterval(renderKDS, 5000);
+  }
+
+  function renderKDS() {
+    if (!kdsCtx) return;
+    const ctx = kdsCtx;
+    const W = 640, H = 360;
+    kdsTick++;
+
+    ctx.fillStyle = '#0f1318';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#1b222c';
+    ctx.fillRect(0, 0, W, 56);
+    ctx.fillStyle = '#5ee67d';
+    ctx.beginPath(); ctx.arc(28, 28, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fbf6ea';
+    ctx.font = 'bold 24px Poppins, Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('LIVE KITCHEN · UPCOMING ORDERS', 48, 29);
+
+    const now = new Date();
+    const hh = String(now.getHours() % 12 || 12).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    ctx.fillStyle = '#f6c65b';
+    ctx.font = 'bold 20px Poppins, Arial, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`${hh}:${mm}`, W - 24, 29);
+
+    const rows = [];
+    const cartItems = (KG.cart && KG.cart.items && KG.cart.items()) || [];
+    if (cartItems.length) {
+      const table = KG.ui && KG.ui.isSeated && KG.ui.isSeated();
+      const summary = cartItems.slice(0, 2).map((l) => `${l.qty}× ${l.short || l.name}`).join(', ');
+      const extra = cartItems.length > 2 ? ` +${cartItems.length - 2}` : '';
+      rows.push({
+        id: 'YOU',
+        loc: table ? `Table ${table}` : '3D Guest',
+        items: summary + extra,
+        status: 'Preparing',
+        color: '#f6c65b',
+        highlight: true,
+      });
+    }
+
+    const cycle = kdsTick % 3;
+    rows.push(
+      { id: '#104', loc: 'Table 4', items: 'Paneer Tikka', status: cycle === 0 ? 'Preparing' : cycle === 1 ? 'On Fire' : 'Ready', color: cycle === 2 ? '#5ee67d' : '#ffae42' },
+      { id: '#105', loc: 'Table 2', items: 'Hakka Noodles + Cold Coffee', status: cycle === 2 ? 'Preparing' : 'Queued', color: cycle === 2 ? '#ffae42' : '#8fb7ff' },
+      { id: '#106', loc: 'Takeaway', items: 'Special Biryani (Raita)', status: 'Ready', color: '#5ee67d' },
+      { id: '#107', loc: 'Table 7', items: 'Dal Makhni + Butter Naan', status: 'Queued', color: '#8fb7ff' }
+    );
+
+    const visible = rows.slice(0, 4);
+    let y = 76;
+    visible.forEach((r) => {
+      ctx.fillStyle = r.highlight ? 'rgba(246, 198, 91, 0.16)' : '#171d26';
+      ctx.fillRect(20, y, W - 40, 58);
+      ctx.fillStyle = r.color;
+      ctx.fillRect(20, y, 6, 58);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = r.highlight ? '#f6c65b' : '#ffffff';
+      ctx.font = 'bold 20px Poppins, Arial, sans-serif';
+      ctx.fillText(`${r.id} · ${r.loc}`, 40, y + 21);
+
+      ctx.fillStyle = '#c8cfd8';
+      ctx.font = '18px Poppins, Arial, sans-serif';
+      const txt = r.items.length > 34 ? r.items.slice(0, 32) + '…' : r.items;
+      ctx.fillText(txt, 40, y + 43);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = r.color;
+      ctx.font = 'bold 17px Poppins, Arial, sans-serif';
+      ctx.fillText(r.status.toUpperCase(), W - 38, y + 30);
+
+      y += 69;
+    });
+
+    kdsTex.needsUpdate = true;
   }
 
   function prepStation(x, z) {

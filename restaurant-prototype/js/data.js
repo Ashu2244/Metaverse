@@ -666,8 +666,8 @@ function resolveDishImage(d) {
     return 'assets/dishes/paneer-curry.jpg';
   }
   if (s === 'vegetable') {
-    if (n.includes('chana') || n.includes('chole')) return 'assets/dishes/rajma.jpg';
-    if (n.includes('dum aloo') || n.includes('aloo')) return 'assets/dishes/mushroom-curry.jpg';
+    if (n.includes('chana') || n.includes('chole')) return 'assets/dishes/chana-masala.jpg';
+    if (n.includes('dum aloo') || n.includes('aloo')) return 'assets/dishes/dum-aloo.jpg';
     if (n.includes('mushroom') || n.includes('khumb')) return 'assets/dishes/mushroom-curry.jpg';
     if (n.includes('palak')) return 'assets/dishes/palak-paneer.jpg';
     return 'assets/dishes/kadhai-paneer.jpg';
@@ -693,7 +693,7 @@ function resolveDishImage(d) {
   }
 
   // Salad & Raita
-  if (c === 'Salad & Raita') return 'assets/dishes/raita.jpg';
+  if (c === 'Salad & Raita') return n.includes('salad') ? 'assets/dishes/salad.jpg' : 'assets/dishes/raita.jpg';
 
   // Sweets
   if (c === 'Sweets') {
