@@ -32,7 +32,10 @@
 
   const tableLabel = (id) => {
     const t = KG.scene.getTables().find((tb) => tb.id === id);
-    return t ? (t.style === 'velvet' ? 'Red velvet booth' : 'Leather booth') : '';
+    if (!t) return '';
+    const cafe = KG.getActiveCafe && KG.getActiveCafe();
+    if (cafe && cafe.layout && cafe.layout.boothLabel) return cafe.layout.boothLabel;
+    return t.style === 'velvet' ? 'Espresso leather booth' : 'Leather booth';
   };
 
   U.init = function () {
@@ -215,8 +218,13 @@
     const grid = $('#hub-grid');
     if (!grid || !KG.cafes) return;
     const snap = KG.engage ? KG.engage.snapshot() : { coins: 0 };
+    const pp = KG.engage && KG.engage.getPassport ? KG.engage.getPassport() : null;
     const coinsEl = $('#hub-coins');
-    if (coinsEl) coinsEl.textContent = `${snap.coins} Foodie Coins`;
+    if (coinsEl) {
+      coinsEl.textContent = pp
+        ? `${pp.rank.icon} ${pp.rank.title} · ${snap.coins} Coins · ${pp.stampCount}/${pp.totalCafes} Stamps`
+        : `${snap.coins} Foodie Coins`;
+    }
     grid.innerHTML = KG.cafes
       .map((c) => {
         const visited = KG.engage && KG.engage.hasVisitedCafe && KG.engage.hasVisitedCafe(c.id);
@@ -284,7 +292,7 @@
         const subText = [d.sub || d.category, ...tags].filter(Boolean).join(' · ');
         const tag = d.has3d ? 'button' : 'div';
         const thumb = d.image
-          ? `<span class="dish-thumb"><img src="${esc(d.image)}?v=5.5.0" alt="${esc(d.name)}" loading="lazy" decoding="async" onerror="this.parentElement.innerHTML='${d.emoji}'" /></span>`
+          ? `<span class="dish-thumb"><img src="${esc(d.image)}?v=5.6.5" alt="${esc(d.name)}" loading="lazy" decoding="async" onerror="this.parentElement.innerHTML='${d.emoji}'" /></span>`
           : `<span class="dish-emoji" aria-hidden="true">${d.emoji}</span>`;
         return `
       <li class="dish${state.onPlate === d.id ? ' on' : ''}${d.has3d ? ' has-3d' : ''}" data-id="${d.id}">
@@ -432,7 +440,7 @@
           .map(
             (l) => `
         <li data-id="${l.key || l.id}">
-          <span class="cl-emoji" aria-hidden="true">${l.image ? `<img src="${esc(l.image)}?v=5.5.0" alt="${esc(l.displayName || l.name)}" loading="lazy" decoding="async" onerror="this.parentElement.textContent='${l.emoji}'" />` : l.emoji}</span>
+          <span class="cl-emoji" aria-hidden="true">${l.image ? `<img src="${esc(l.image)}?v=5.6.5" alt="${esc(l.displayName || l.name)}" loading="lazy" decoding="async" onerror="this.parentElement.textContent='${l.emoji}'" />` : l.emoji}</span>
           <span class="cl-info"><b>${esc(l.displayName || l.name)}</b><small>${f(l.price)}${!l.variant && l.unit ? ` · ${esc(l.unit)}` : ''}</small></span>
           <span class="stepper">
             <button type="button" data-act="minus" aria-label="One less ${esc(l.displayName || l.name)}">−</button>
@@ -876,12 +884,15 @@
   function renderExplore() {
     if (!KG.engage) return;
     const snap = KG.engage.snapshot();
+    const pp = KG.engage.getPassport ? KG.engage.getPassport() : null;
     $('#explore-label').textContent = `${snap.done}/3 Rewards`;
-    $('#explore-coins').textContent = `${snap.coins} Foodie Coins`;
+    $('#explore-coins').textContent = pp
+      ? `${pp.rank.icon} ${pp.rank.title} · ${snap.coins} Coins · 🔥 ${pp.streakDays}d · ${pp.stampCount}/${pp.totalCafes}`
+      : `${snap.coins} Foodie Coins`;
     $('#explore-btn').classList.toggle('done', snap.done === 3);
     $('#explore-steps').innerHTML = KG.engage.steps().map((id) =>
       `<li class="${snap[id] ? 'done' : ''}"><span>${snap[id] ? '✓' : '○'}</span>${STEP_COPY[id]}</li>`
-    ).join('');
+    ).join('') + (pp && pp.megaCode ? `<li class="done"><span>👑</span>All-Cafe VIP Code: <b>${pp.megaCode}</b></li>` : '');
     $('#explore-reward').hidden = snap.done !== 3;
     $('#explore-wheel').hidden = !(snap.done === 3 && KG.engage.canSpin());
   }

@@ -260,6 +260,29 @@
 
     body.add(neck);
 
+    // Subtle grounded contact-shadow disc beneath character feet
+    if (!o.noShadowDisc) {
+      const shTex = (() => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 64;
+        const ctx = c.getContext('2d');
+        const grd = ctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+        grd.addColorStop(0, 'rgba(0,0,0,0.42)');
+        grd.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grd;
+        ctx.fillRect(0, 0, 64, 64);
+        return new T.CanvasTexture(c);
+      })();
+      const disc = new T.Mesh(
+        new T.PlaneGeometry(0.56, 0.56),
+        new T.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, opacity: 0.7 })
+      );
+      disc.name = 'char-shadow';
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = 0.008;
+      root.add(disc);
+    }
+
     return {
       root,
       body,
@@ -296,6 +319,8 @@
 
   function seatedPose(p) {
     p.root.position.y = -0.39;
+    const sh = p.root.getObjectByName('char-shadow');
+    if (sh) sh.visible = false;
     p.legs.forEach((l) => {
       l.hip.rotation.x = -Math.PI / 2 + 0.05;
       l.knee.rotation.x = Math.PI / 2 - 0.05;
@@ -354,7 +379,8 @@
   function tableStop(tableId) {
     const t = KG.scene.getTables().find((tb) => tb.id === tableId);
     if (!t) return HOME_STOP;
-    return { x: t.center.x - Math.sign(t.center.x) * 1.05, z: t.center.z - 2.2 };
+    // Stand slightly further back so Arjun's head stays well inside the viewport on shorter screens
+    return { x: t.center.x - Math.sign(t.center.x) * 1.15, z: t.center.z - 2.85 };
   }
 
   function updateWaiter(w, dt, time) {

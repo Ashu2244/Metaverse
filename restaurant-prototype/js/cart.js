@@ -153,10 +153,82 @@
     rewardSeen: false,
     foundCoins: [],
     visitedCafes: [],
+    cafeStamps: {},
+    streakDays: 0,
+    lastVisitDate: '',
+    megaRewardUnlocked: false,
     byCafe: {},
     wheelSpun: false,
     wheelPrize: '',
   });
+
+  function todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function computeRank(coins, stampCount) {
+    const score = (coins || 0) + (stampCount || 0) * 25;
+    if (score >= 250 || stampCount >= 6) return { title: 'VIP Foodie', icon: '👑', next: null };
+    if (score >= 150 || stampCount >= 4) return { title: 'Street Regular', icon: '⭐', next: 'VIP Foodie' };
+    if (score >= 70 || stampCount >= 2) return { title: 'Food Explorer', icon: '🧭', next: 'Street Regular' };
+    return { title: 'Newbie', icon: '🍽️', next: 'Food Explorer' };
+  }
+
+  function updateStreak() {
+    const today = todayStr();
+    if (state.lastVisitDate === today) return 0;
+    const prev = state.lastVisitDate ? new Date(state.lastVisitDate + 'T00:00:00') : null;
+    const now = new Date(today + 'T00:00:00');
+    const diffDays = prev ? Math.round((now - prev) / 86400000) : 0;
+    state.streakDays = diffDays === 1 ? (state.streakDays || 0) + 1 : 1;
+    state.lastVisitDate = today;
+    const bonus = Math.min(25, 5 + state.streakDays * 5);
+    state.coins += bonus;
+    return bonus;
+  }
+
+  E.getPassport = function () {
+    const totalCafes = (KG.cafes && KG.cafes.length) || 6;
+    const stamps = state.cafeStamps || {};
+    const stampedIds = Object.keys(stamps).filter((k) => {
+      const s = stamps[k];
+      return s && (s.visited || (s.guest && s.dish));
+    });
+    const fullStampedIds = Object.keys(stamps).filter((k) => {
+      const s = stamps[k];
+      return s && s.visited && (s.guest || s.dish);
+    });
+    const stampCount = stampedIds.length;
+    const rank = computeRank(state.coins, stampCount);
+    const megaCode = stampCount >= totalCafes ? 'TABLE3D-VIP6' : '';
+    return {
+      stampCount,
+      fullStampedCount: fullStampedIds.length,
+      totalCafes,
+      stamps,
+      rank,
+      streakDays: state.streakDays || 0,
+      megaCode,
+    };
+  };
+
+  E.stampCafe = function (cafeId, action) {
+    if (!cafeId) return;
+    state.cafeStamps = state.cafeStamps || {};
+    const s = state.cafeStamps[cafeId] || { visited: false, guest: false, dish: false };
+    if (action === 'visit') s.visited = true;
+    if (action === 'guest') s.guest = true;
+    if (action === 'dish') s.dish = true;
+    state.cafeStamps[cafeId] = s;
+    const totalCafes = (KG.cafes && KG.cafes.length) || 6;
+    const count = Object.keys(state.cafeStamps).filter((k) => state.cafeStamps[k].visited).length;
+    if (count >= totalCafes && !state.megaRewardUnlocked) {
+      state.megaRewardUnlocked = true;
+      state.coins += 50;
+    }
+    save();
+  };
 
   function ensureCafeStats(cafeId) {
     state.byCafe = state.byCafe || {};
@@ -196,9 +268,10 @@
     return E.snapshot();
   };
 
-  /** Enter a cafe: tracks per-cafe visit & awards +15 bonus coins first time! */
+  /** Enter a cafe: tracks per-cafe visit, daily streak & awards +15 bonus coins first time! */
   E.visitCafe = function (cafeId) {
     state.visitedCafes = state.visitedCafes || [];
+    const streakBonus = updateStreak();
     const fresh = !state.visitedCafes.includes(cafeId);
     let bonus = 0;
     if (fresh) {
@@ -206,14 +279,17 @@
       bonus = (KG.hub && KG.hub.visitBonusCoins) || 15;
       state.coins += bonus;
     }
-    save();
-    return { fresh, bonus, snapshot: E.snapshot() };
+    E.stampCafe(cafeId, 'visit');
+    return { fresh, bonus, streakBonus, snapshot: E.snapshot() };
   };
 
   E.hasVisitedCafe = (cafeId) => (state.visitedCafes || []).includes(cafeId);
 
   /** Mark a challenge step once. Returns { fresh, justFinished, coins }. */
   E.complete = function (step) {
+    if (step === 'guest' || step === 'dish') {
+      E.stampCafe(KG.activeCafeId || 'kitchen-garden', step);
+    }
     if (!STEPS.includes(step) || state[step]) return { fresh: false, justFinished: false, snapshot: E.snapshot() };
     state[step] = true;
     state.coins += (KG.config.reward && KG.config.reward.coinsPerStep) || 25;

@@ -61,7 +61,7 @@
 
   const walk = { yaw: 0, pitch: 0, keys: {}, joy: { x: 0, y: 0 }, vel: new T.Vector3() };
 
-  const OVERVIEW = { pos: new T.Vector3(0.3, 2.75, 9.8), target: new T.Vector3(0, 0.9, 1.8), fov: 55 };
+  const OVERVIEW = { pos: new T.Vector3(0.3, 2.25, 9.8), target: new T.Vector3(0, 0.62, 1.8), fov: 52 };
 
   // ---------------------------------------------------------------------------
   // Initialisation
@@ -216,25 +216,25 @@
     M.blackMetal = std(0x1c1c1e, 0.32, 0.9);
     M.brass = std(0xc79a4b, 0.28, 1);
     M.chrome = std(0xeeeeee, 0.08, 1, { envMapIntensity: 1.45 });
-    const txMat = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.08, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.3, side: T.DoubleSide });
+    const txMat = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.34, metalness: 0.02, clearcoat: 0.22, clearcoatRoughness: 0.35, envMapIntensity: 0.32, side: T.DoubleSide });
     M.ceramic = txMat;
-    M.blackPlate = new T.MeshPhysicalMaterial({ color: 0x18181c, roughness: 0.14, metalness: 0.1, clearcoat: 0.85, clearcoatRoughness: 0.12, envMapIntensity: 1.25, side: T.DoubleSide });
+    M.blackPlate = new T.MeshPhysicalMaterial({ color: 0x18181c, roughness: 0.32, metalness: 0.04, clearcoat: 0.28, clearcoatRoughness: 0.32, envMapIntensity: 0.38, side: T.DoubleSide });
     M.leaf = std(0x2f6b34, 0.55, 0, { side: T.DoubleSide });
     M.leafDark = std(0x1f4f26, 0.55, 0, { side: T.DoubleSide });
     M.velvet = pbr(
       { diff: 'velvetDiff', nor: 'velvetNor', rough: 'velvetRough' },
       () => std(0xffffff, 0.95, 0, { map: Tx.velvet() }),
-      { roughness: 0.92, color: 0xc41838 }
+      { roughness: 0.92, color: 0x2a1d17 }
     );
     M.leather = pbr(
       { diff: 'leatherDiff', nor: 'leatherNor', rough: 'leatherRough' },
       () => std(0xffffff, 0.42, 0, { map: Tx.leather() }),
-      { roughness: 0.48, color: 0x2a2420 }
+      { roughness: 0.56, color: 0x2a1d17 }
     );
     M.marble = pbr(
       { diff: 'marbleDiff', nor: 'marbleNor', rough: 'marbleRough' },
-      () => std(0xffffff, 0.18, 0, { map: Tx.marble() }),
-      { roughness: 0.22, metalness: 0.04 }
+      () => std(0xffffff, 0.56, 0, { map: Tx.marble() }),
+      { roughness: 0.58, metalness: 0.02 }
     );
     M.grassWall = std(0xffffff, 1, 0, { map: Tx.grass([70, 125, 40], 23, [5, 1.4]) });
     // The ceiling faces down, so the hemisphere light barely reaches it; a little
@@ -789,11 +789,12 @@
     sun.shadow.radius = 4;
     scene.add(sun, sun.target);
 
-    // Daylight spilling in through the glass entrance
-    const door = new T.SpotLight(0xfff1dc, 28, 14, 0.78, 0.92, 1.35);
+    // Daylight spilling in through the glass entrance (softened to avoid floor glare dot)
+    const door = new T.SpotLight(0xfff1dc, 10, 16, 0.95, 1.0, 1.5);
     door.position.set(0.2, 2.6, -D / 2 + 0.3);
     door.target.position.set(0, 0, -4);
     scene.add(door, door.target);
+    S._doorLight = door;
 
     // Warm bounce from the back of the hall so the kitchen arch stays readable.
     const bounce = new T.PointLight(0xffc48a, isMobile ? 0.7 : 1.05, 12, 1.8);
@@ -950,8 +951,8 @@
     seated = t;
     const plateWorld = t.slot.getWorldPosition(new T.Vector3());
     // Seated on the near bench: plate low in frame, the hall and waiter visible ahead.
-    const eye = new T.Vector3(t.center.x, 1.26, t.center.z + 0.86);
-    const target = plateWorld.clone().add(new T.Vector3(0, 0.16, -0.42));
+    const eye = new T.Vector3(t.center.x, 1.38, t.center.z + 0.92);
+    const target = plateWorld.clone().add(new T.Vector3(0, 0.12, -0.32));
     cb.onSeatStart && cb.onSeatStart(id);
     tweenCamera(eye, target, isMobile ? 62 : 54, 1.7, () => {
       controls.enabled = true;
@@ -1363,13 +1364,15 @@
   }
 
   function stepParticles(dt) {
-    const steamy = seated && seated.steam && ['paneer-tikka', 'hakka-noodles', 'kg-biryani'].includes(seated.dishId);
-    if (seated && seated.steam && Math.random() < dt * (steamy ? 26 : 10)) {
+    const activeDish = seated && seated.dish && seated.dishId;
+    const steamy = activeDish && seated.steam && ['paneer-tikka', 'hakka-noodles', 'kg-biryani'].includes(seated.dishId);
+    if (activeDish && seated.steam && Math.random() < dt * (steamy ? 18 : 7)) {
       const base = seated.slot.getWorldPosition(new T.Vector3());
       const sp = new T.Sprite(new T.SpriteMaterial({ map: softDot, color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
-      sp.position.copy(base).add(new T.Vector3((Math.random() - 0.5) * 0.12, 0.06, (Math.random() - 0.5) * 0.12));
-      sp.scale.setScalar(steamy ? 0.055 : 0.04);
-      sp.userData = { v: new T.Vector3((Math.random() - 0.5) * 0.02, steamy ? 0.13 : 0.09, 0), life: steamy ? 2.6 : 2.2, age: 0, kind: 'steam' };
+      // Keep steam tightly over the active front food plate so it stops when empty
+      sp.position.copy(base).add(new T.Vector3((Math.random() - 0.5) * 0.06, 0.032, (Math.random() - 0.5) * 0.05));
+      sp.scale.setScalar(steamy ? 0.042 : 0.032);
+      sp.userData = { v: new T.Vector3((Math.random() - 0.5) * 0.012, steamy ? 0.068 : 0.05, 0), life: steamy ? 1.4 : 1.2, age: 0, kind: 'steam' };
       scene.add(sp);
       particles.push(sp);
     }
@@ -1444,7 +1447,14 @@
       floorRough: M.marble.roughness,
       velvetMap: M.velvet.map,
       velvetColor: M.velvet.color.getHex(),
+      leatherMap: M.leather.map,
       leatherColor: M.leather.color.getHex(),
+      walnutMap: M.walnut.map,
+      walnutColor: M.walnut.color.getHex(),
+      darkWoodMap: M.darkWood.map,
+      darkWoodColor: M.darkWood.color.getHex(),
+      crateMap: M.crate.map,
+      crateColor: M.crate.color.getHex(),
     };
   }
 
@@ -1564,9 +1574,21 @@
       const frameWood = std(0x6b4526, 0.62);
       const lanternGlow = new T.MeshStandardMaterial({ color: 0xffd58a, emissive: 0xffb84d, emissiveIntensity: 1.05, roughness: 0.4 });
 
-      // 1) Orange/autumn floral ceiling strip banners (seen across the green grass ceiling)
+      // 1) Textured orange/autumn foliage ceiling strips (matched to real KG photos)
+      const leafTex = makeArchTex('kg_autumn_leaves', (ctx, w, h) => {
+        ctx.fillStyle = '#5e2c14';
+        ctx.fillRect(0, 0, w, h);
+        const cols = ['#c96424', '#d97b2e', '#a9481a', '#e3963c', '#7a3516'];
+        for (let i = 0; i < 650; i++) {
+          ctx.fillStyle = cols[i % cols.length];
+          ctx.beginPath();
+          ctx.ellipse((i * 83) % w, (i * 127) % h, 9 + (i % 8), 5 + (i % 5), (i % 7) * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }, [3, 1]);
+      const autumnLeafMat = new T.MeshStandardMaterial({ map: leafTex, roughness: 0.92, metalness: 0 });
       [-5.6, 0.4, 6.2].forEach((cz) => {
-        add(box(4.8, 0.14, 0.78, autumnMat, 0, H - 0.08, cz, { cast: false }));
+        add(box(4.8, 0.14, 0.78, autumnLeafMat, 0, H - 0.08, cz, { cast: false }));
       });
 
       // 2) Warm stepped horizontal wood plank panels on left grass wall (real wood-grain texture!)
@@ -1606,22 +1628,129 @@
     }
 
     if (cafeId === 'araku-coffee') {
-      // Sleek white-and-oak Modbar espresso bar + brass shelving + colorful Moka pots
-      const oak = std(0xb98a58, 0.55);
-      const cream = std(0xf2ece1, 0.5);
-      const brass = std(0xd4a64a, 0.28, 0.9);
-      add(box(0.75, 0.95, 3.2, cream, -3.95, 0.475, -1.2, { cast: true }));
-      add(box(0.84, 0.05, 3.3, oak, -3.92, 0.975, -1.2, { cast: true }));
-      // Minimalist Modbar chrome taps + brass shelf
-      [-2.1, -1.2, -0.3].forEach((tz) => {
-        add(cyl(0.025, 0.025, 0.28, M.chrome, -3.85, 1.14, tz, 10));
-        add(cyl(0.04, 0.04, 0.06, brass, -3.85, 1.29, tz, 10));
+      // 1:1 photo-matched ARAKU Coffee · 12th Main Indiranagar interior!
+      const whiteMat = std(0xf7f5f0, 0.72, 0.02);
+      const oak = std(0xc99c68, 0.56);
+      const brass = std(0xd8b15a, 0.3, 0.85);
+      const ledMat = new T.MeshBasicMaterial({ color: 0xffebc2 });
+
+      // 1) Monolithic white Modbar espresso island (with warm under-base LED glow strip)
+      add(box(0.82, 0.96, 3.6, whiteMat, -3.72, 0.48, -1.0, { cast: true }));
+      add(box(0.88, 0.035, 3.68, std(0xece9e2, 0.48), -3.72, 0.975, -1.0, { cast: true }));
+      add(box(0.03, 0.05, 3.55, ledMat, -3.3, 0.04, -1.0, { cast: false })); // warm LED edge strip
+      // Chrome Modbar gooseneck taps + grinder silhouette
+      [-2.0, -1.1, -0.2].forEach((tz) => {
+        add(cyl(0.024, 0.024, 0.3, M.chrome, -3.62, 1.14, tz, 10));
+        add(cyl(0.045, 0.045, 0.05, brass, -3.62, 1.31, tz, 10));
       });
-      add(box(0.28, 0.04, 2.8, oak, -4.25, 1.85, -1.2, { cast: false }));
-      // Colorful Moka pot silhouettes
-      [0xc43c2f, 0xd4a64a, 0x2e6f52, 0x2d4c7a, 0xf2e8d5].forEach((col, i) => {
-        add(cyl(0.055, 0.068, 0.16, std(col, 0.35, 0.4), -4.22, 1.95, -2.1 + i * 0.45, 8));
-        add(cyl(0.042, 0.05, 0.09, std(col, 0.35, 0.4), -4.22, 2.075, -2.1 + i * 0.45, 8));
+      add(box(0.18, 0.32, 0.18, std(0x22201e, 0.45, 0.3), -3.64, 1.15, -2.55, { cast: true })); // grinder base
+      add(cyl(0.08, 0.055, 0.14, std(0x3a2a1e, 0.3, 0.1, { transparent: true, opacity: 0.75 }), -3.64, 1.38, -2.55, 10)); // bean hopper
+
+      // 2) Signature blue-gradient woven pendant lamps above the Modbar island
+      const bluePendTex = (() => {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const ctx = c.getContext('2d');
+        const grd = ctx.createLinearGradient(0, 0, 0, 128);
+        grd.addColorStop(0, '#e8dcc0');
+        grd.addColorStop(0.45, '#d5c9a8');
+        grd.addColorStop(0.7, '#2d7fb8');
+        grd.addColorStop(1, '#124e82');
+        ctx.fillStyle = grd;
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+        ctx.lineWidth = 2;
+        for (let y = 8; y < 128; y += 10) {
+          for (let x = 0; x < 128; x += 12) {
+            ctx.beginPath(); ctx.arc(x + ((y / 10) % 2) * 6, y, 4, 0, Math.PI * 2); ctx.stroke();
+          }
+        }
+        const tex = new T.CanvasTexture(c);
+        tex.colorSpace = T.SRGBColorSpace;
+        return tex;
+      })();
+      const blueShadeMat = new T.MeshStandardMaterial({ map: bluePendTex, roughness: 0.78, side: T.DoubleSide });
+      const bulbMat = new T.MeshBasicMaterial({ color: 0xfff7e2 });
+      [-2.3, -1.4, -0.5, 0.4].forEach((pz) => {
+        add(cyl(0.008, 0.008, 1.05, std(0x2a2a2c, 0.4), -3.55, H - 0.55, pz, 6));
+        const shade = new T.Mesh(new T.CylinderGeometry(0.24, 0.27, 0.22, 20, 1, true), blueShadeMat);
+        shade.position.set(-3.55, H - 1.12, pz);
+        add(shade);
+        add(cyl(0.09, 0.09, 0.08, bulbMat, -3.55, H - 1.24, pz, 12));
+      });
+
+      // 3) Minimalist white saucer pendant lamps down the dining aisle
+      [-3.8, -0.8, 2.2, 5.2].forEach((pz) => {
+        add(cyl(0.007, 0.007, 0.85, std(0x3a3a3c, 0.4), 3.45, H - 0.45, pz, 6));
+        add(cyl(0.09, 0.26, 0.08, whiteMat, 3.45, H - 0.9, pz, 16));
+        add(cyl(0.075, 0.075, 0.09, bulbMat, 3.45, H - 0.97, pz, 12));
+      });
+
+      // 4) Iconic white floating staircase + golden-brass vertical balustrade along back-right wall
+      for (let s = 0; s < 9; s++) {
+        const sy = 0.26 + s * 0.26;
+        const sz = 4.6 - s * 0.34;
+        add(box(0.85, 0.14, 0.34, whiteMat, 3.92, sy, sz, { cast: false }));
+        add(cyl(0.012, 0.012, 1.15, brass, 3.55, sy + 0.62, sz, 6));
+        add(cyl(0.012, 0.012, 1.15, brass, 3.55, sy + 0.62, sz + 0.16, 6));
+      }
+      // Top brass handrail running diagonally
+      const rail = box(0.035, 0.035, 3.25, brass, 3.55, 2.38, 3.25, { cast: false });
+      rail.rotation.x = 0.64;
+
+      // 5) Framed real ARAKU Coffee gallery photos (left & right walls)
+      const pTex = new T.TextureLoader();
+      const arakuFrames = [
+        { img: 'assets/photos/araku/araku-modbar.webp?v=5.6.5', x: -W / 2 + 0.06, z: 2.3, ry: Math.PI / 2, w: 1.55, h: 1.9 },
+        { img: 'assets/photos/araku/araku-communal.webp?v=5.6.5', x: W / 2 - 0.06, z: -2.6, ry: -Math.PI / 2, w: 1.95, h: 1.45 },
+        { img: 'assets/photos/araku/araku-seating.webp?v=5.6.5', x: W / 2 - 0.06, z: 0.4, ry: -Math.PI / 2, w: 1.85, h: 1.35 },
+      ];
+      arakuFrames.forEach((f) => {
+        const frame = new T.Mesh(new T.BoxGeometry(f.w + 0.08, f.h + 0.08, 0.03), oak);
+        frame.position.set(f.x, 1.85, f.z); frame.rotation.y = f.ry;
+        add(frame);
+        const tex = pTex.load(f.img); tex.colorSpace = T.SRGBColorSpace;
+        const art = new T.Mesh(new T.PlaneGeometry(f.w, f.h), new T.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
+        art.position.set(f.x + (f.ry > 0 ? 0.02 : -0.02), 1.85, f.z); art.rotation.y = f.ry;
+        add(art);
+      });
+
+      // 6) Hero central curved pill-shaped matte white coffee-bush planters (leaving generous walk lanes on both sides!)
+      const leafDark = std(0x285430, 0.72, 0, { side: T.DoubleSide });
+      const leafBright = std(0x3f7a44, 0.68, 0, { side: T.DoubleSide });
+      const soilMat = std(0x3b2c20, 0.94);
+      [1.8, -2.2].forEach((pz) => {
+        // Curved pill base (central rectangle + two rounded cylindrical end-caps)
+        add(box(0.68, 0.42, 0.82, whiteMat, 0, 0.21, pz, { cast: true }));
+        add(cyl(0.34, 0.33, 0.42, whiteMat, 0, 0.21, pz - 0.41, 20));
+        add(cyl(0.34, 0.33, 0.42, whiteMat, 0, 0.21, pz + 0.41, 20));
+        // Dark soil bed slightly recessed
+        add(box(0.58, 0.04, 0.78, soilMat, 0, 0.41, pz, { cast: false }));
+        add(cyl(0.29, 0.29, 0.04, soilMat, 0, 0.41, pz - 0.39, 16));
+        add(cyl(0.29, 0.29, 0.04, soilMat, 0, 0.41, pz + 0.39, 16));
+        // Grounded soft contact shadow under central planter
+        const psh = contactShadow(1.1, 1.9, 0.32);
+        psh.position.set(0, 0.006, pz);
+        add(psh);
+        // Layered lush coffee-bush & understory foliage
+        for (let i = 0; i < 14; i++) {
+          const ang = (i / 14) * Math.PI * 2;
+          const oz = Math.cos(ang) * 0.42;
+          const ox = Math.sin(ang) * 0.19;
+          const h = 0.62 + (i % 3) * 0.16;
+          const bush = new T.Mesh(new T.SphereGeometry(0.15 + (i % 2) * 0.04, 8, 6), i % 2 ? leafDark : leafBright);
+          bush.scale.set(1.05, 1.15, 0.95);
+          bush.position.set(ox, h, pz + oz);
+          add(bush);
+        }
+      });
+
+      // 7) Suspended brass sensory bar shelf displaying colorful Moka pots & coffee tins near the left Modbar
+      add(box(0.26, 0.025, 2.7, brass, -4.15, 1.92, -1.0, { cast: false }));
+      [-2.2, 0.2].forEach((sz) => add(cyl(0.008, 0.008, H - 1.92, brass, -4.15, 1.92 + (H - 1.92) / 2, sz, 6)));
+      [0xc83e31, 0x2b6ba0, 0xd8a846, 0x2f6e52, 0xf2e8d5].forEach((col, i) => {
+        add(cyl(0.055, 0.068, 0.16, std(col, 0.38, 0.35), -4.12, 2.02, -2.0 + i * 0.48, 10));
+        add(cyl(0.04, 0.048, 0.09, std(col, 0.38, 0.35), -4.12, 2.14, -2.0 + i * 0.48, 10));
       });
     } else if (cafeId === 'rameshwaram-cafe') {
       // Bright brass South Indian filter-coffee urns & Dosa tawa counter accent
@@ -1781,7 +1910,7 @@
         const z = D / 2;
         [cafeObj.dishes[0], cafeObj.dishes[1]].forEach((dish, i) => {
           const x = i === 0 ? -3.2 : 3.2;
-          const map = KG.textures.photo(dish.image + '?v=5.5.0');
+          const map = KG.textures.photo(dish.image + '?v=5.6.5');
           const m = plane(1.75, 1.32, std(0xffffff, 0.72, 0, { map }), x, 1.78, z - 0.03, Math.PI);
           cafeBackMurals.add(m);
           cafeBackMurals.add(box(1.88, 1.44, 0.04, M.darkWood, x, 1.78, z - 0.01, { cast: false }));
@@ -1803,30 +1932,68 @@
       M.marble.map = origMaterials.floorMap;
       M.marble.color.setHex(0xf6f1e4);
       M.marble.roughness = origMaterials.floorRough;
-      M.velvet.map = M.leather.map;      // Swap red velvet texture -> dark espresso leather!
+      // Force EVERY booth cushion (including right-side velvet benches & any loaded GLB chairs) to dark espresso leather
+      M.velvet.map = origMaterials.leatherMap;
       M.velvet.color.setHex(0x2a1d17);
+      M.leather.map = origMaterials.leatherMap;
       M.leather.color.setHex(0x2a1d17);
+      M.walnut.map = origMaterials.walnutMap; M.walnut.color.setHex(origMaterials.walnutColor);
+      M.darkWood.map = origMaterials.darkWoodMap; M.darkWood.color.setHex(origMaterials.darkWoodColor);
+      M.crate.map = origMaterials.crateMap; M.crate.color.setHex(origMaterials.crateColor);
       if (M.blackPlate) M.ceramic.color.setHex(0x1e1e22); // Glossy black plates!
-      // Retint loaded right-side GLB chairs to dark espresso tufted leather matching real KG photos
       tables.forEach((tb) => {
+        if (tb.top && tb.top.material) {
+          tb.top.material.map = origMaterials.walnutMap;
+          tb.top.material.color.setHex(origMaterials.walnutColor);
+          tb.top.material.roughness = 0.58;
+          tb.top.material.needsUpdate = true;
+        }
         if (tb.style !== 'velvet') return;
         tb.group.traverse((o) => {
           if (!o.isMesh || !o.material || o.userData.menuTent) return;
-          if (o.material.color && o.material.color.r > 0.45 && o.material.color.g < 0.25 && o.material.color.b < 0.3) {
+          if (o.material === M.velvet || (o.material.color && o.material.color.r > 0.35 && o.material.color.g < 0.28 && o.material.color.b < 0.32)) {
+            o.material.map = origMaterials.leatherMap;
             o.material.color.setHex(0x2a1d17);
+            o.material.roughness = 0.62;
             o.material.needsUpdate = true;
           }
         });
       });
     } else if (id === 'araku-coffee') {
-      const wall = limePlasterTex('#eee6d8', '#ffffff', '#d8ccb8');
-      const floor = timberFloorTex('oak_araku', ['#9c6f44', '#8e6239', '#a6794d', '#875c34']);
-      M.grassWall.map = wall; M.grassWall.color.setHex(0xffffff); M.grassWall.roughness = 0.85;
-      M.grassCeil.map = wall; M.grassCeil.emissiveMap = null; M.grassCeil.emissiveIntensity = 0; M.grassCeil.color.setHex(0xf4efe6);
-      M.greyBoards.map = wall; M.greyBoards.color.setHex(0xf2ece1);
-      M.marble.map = floor; M.marble.color.setHex(0xffffff); M.marble.roughness = 0.52;
-      M.velvet.color.setHex(0x2e4034);
-      M.leather.color.setHex(0xc98a4b);
+      // A-to-Z photo-matched ARAKU Coffee · 12th Main Indiranagar:
+      // All-white minimalist gallery walls, seamless pale terrazzo floor, cream cushions, pale oak frames, white marble tabletops & fluted-white planters!
+      const wall = limePlasterTex('#f7f5f0', '#ffffff', '#e8e4dc');
+      // Seamless pale terrazzo floor (no tile seams, zero center glare!)
+      const floor = makeArchTex('terrazzo_araku_v3', (ctx, w, h) => {
+        ctx.fillStyle = '#eeece6';
+        ctx.fillRect(0, 0, w, h);
+        const flecks = ['#dad6cd', '#e2dfd7', '#f7f5f0', '#ccc7bd'];
+        for (let i = 0; i < 900; i++) {
+          ctx.fillStyle = flecks[i % flecks.length];
+          const fx = (i * 197) % w;
+          const fy = (i * 313) % h;
+          ctx.fillRect(fx, fy, 2 + (i % 3), 2 + (i % 2));
+        }
+      }, [4, 10]);
+      M.grassWall.map = wall; M.grassWall.color.setHex(0xffffff); M.grassWall.roughness = 0.88;
+      M.grassCeil.map = null; M.grassCeil.emissiveMap = null; M.grassCeil.emissiveIntensity = 0; M.grassCeil.color.setHex(0xfbfaf7);
+      M.greyBoards.map = wall; M.greyBoards.color.setHex(0xf8f6f2);
+      M.marble.map = floor; M.marble.color.setHex(0xffffff); M.marble.roughness = 0.74; M.marble.envMapIntensity = 0.14;
+      // Strip dark leather/wood maps so cream upholstery, pale oak & white marble match the real photos!
+      M.velvet.map = null; M.velvet.color.setHex(0xf3eee5); M.velvet.roughness = 0.86;
+      M.leather.map = null; M.leather.color.setHex(0xede6da); M.leather.roughness = 0.84;
+      M.darkWood.map = null; M.darkWood.color.setHex(0xd4b48c); M.darkWood.roughness = 0.66;
+      M.walnut.map = null; M.walnut.color.setHex(0xf6f4ee); M.walnut.roughness = 0.42;
+      M.crate.map = null; M.crate.color.setHex(0xf4f1ea); M.crate.roughness = 0.78;
+      M.ceramic.color.setHex(0xfaf8f3);
+      tables.forEach((tb) => {
+        if (tb.top && tb.top.material) {
+          tb.top.material.map = null;
+          tb.top.material.color.setHex(0xf7f5f0);
+          tb.top.material.roughness = 0.38;
+          tb.top.material.needsUpdate = true;
+        }
+      });
     } else if (id === 'rameshwaram-cafe') {
       const wall = graniteWallTex('granite_rc', '#efe8dc', ['#d9d0c0', '#c7baa6', '#f7f3eb']);
       const floor = graniteWallTex('floor_rc', '#d8c9b0', ['#cbbba0', '#e3d6c0', '#bfad90']);
@@ -1865,7 +2032,17 @@
       M.leather.color.setHex(0x292524);
     }
 
-    [M.grassWall, M.grassCeil, M.greyBoards, M.marble, M.velvet, M.leather].forEach((m) => {
+    // Apply data-driven cafe lighting & floor polish from js/cafes.js
+    const cafeCfg = KG.cafeById && KG.cafeById[id];
+    const lit = cafeCfg && cafeCfg.lighting;
+    if (lit) {
+      if (lit.floorRoughness != null) M.marble.roughness = lit.floorRoughness;
+      if (lit.floorEnvIntensity != null) M.marble.envMapIntensity = lit.floorEnvIntensity;
+      if (lit.exposure != null && renderer) renderer.toneMappingExposure = lit.exposure;
+      if (lit.doorIntensity != null && S._doorLight) S._doorLight.intensity = lit.doorIntensity;
+    }
+
+    [M.grassWall, M.grassCeil, M.greyBoards, M.marble, M.velvet, M.leather, M.walnut, M.darkWood, M.crate, M.ceramic].forEach((m) => {
       if (m) m.needsUpdate = true;
     });
 
@@ -1874,8 +2051,22 @@
       cafePropsGroup = buildCafeProps('kitchen-garden');
       scene.add(cafePropsGroup);
     } else {
-      M.velvet.map = origMaterials.velvetMap;
-      M.ceramic.color.setHex(0xfaf7f2);
+      if (id !== 'araku-coffee') {
+        M.velvet.map = origMaterials.velvetMap;
+        M.leather.map = origMaterials.leatherMap;
+        M.walnut.map = origMaterials.walnutMap; M.walnut.color.setHex(origMaterials.walnutColor);
+        M.darkWood.map = origMaterials.darkWoodMap; M.darkWood.color.setHex(origMaterials.darkWoodColor);
+        M.crate.map = origMaterials.crateMap; M.crate.color.setHex(origMaterials.crateColor);
+        M.ceramic.color.setHex(0xfaf7f2);
+        tables.forEach((tb) => {
+          if (tb.top && tb.top.material) {
+            tb.top.material.map = origMaterials.walnutMap;
+            tb.top.material.color.setHex(origMaterials.walnutColor);
+            tb.top.material.roughness = 0.58;
+            tb.top.material.needsUpdate = true;
+          }
+        });
+      }
       cafePropsGroup = buildCafeProps(id);
       scene.add(cafePropsGroup);
     }
@@ -1917,6 +2108,12 @@
         o.parent.add(real);
         o.parent.remove(o);
       });
+    }
+    // Refresh base texture snapshot & re-apply active cafe theme so Poly Haven async load never overwrites ARAKU/other cafes!
+    origMaterials = null;
+    const activeCafe = KG.getActiveCafe && KG.getActiveCafe();
+    if (activeCafe && activeCafe.theme) {
+      S.applyCafeTheme(activeCafe.theme, activeCafe.id);
     }
     if (renderer) renderer.shadowMap.needsUpdate = true;
   };

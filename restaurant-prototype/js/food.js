@@ -455,24 +455,33 @@
 
     // Soft matte base disc under the mound so side edges look grounded on the plate
     const base = new T.Mesh(
-      new T.CylinderGeometry(radius * 0.99, radius * 1.02, 0.008, 40),
-      new T.MeshStandardMaterial({ color: 0x2b1d12, roughness: 0.78, metalness: 0.02 })
+      new T.CylinderGeometry(radius * 0.99, radius * 1.02, 0.009, 40),
+      new T.MeshStandardMaterial({ color: 0x2b1d12, roughness: 0.82, metalness: 0.02 })
     );
-    base.position.y = 0.004;
+    base.position.y = 0.0045;
     base.receiveShadow = true;
     base.castShadow = true;
 
+    // Subtle brushed ceramic inner platter rim for real 3D depth from side angles
+    const rim = new T.Mesh(
+      new T.TorusGeometry(radius * 0.985, 0.0045, 8, 44),
+      new T.MeshStandardMaterial({ color: 0x3b2a1c, roughness: 0.72, metalness: 0.05 })
+    );
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.0095;
+
     const domeMat = new T.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.45,
-      metalness: 0.05,
+      roughness: 0.9,
+      metalness: 0.0,
+      envMapIntensity: 0.15,
     });
     const dome = new T.Mesh((isTall ? DOME_GEO_TALL : DOME_GEO_PLATE).clone(), domeMat);
-    dome.position.y = 0.006;
+    dome.position.y = 0.007;
     dome.castShadow = true;
     dome.receiveShadow = true;
 
-    g.add(base, dome);
+    g.add(base, rim, dome);
 
     // Subtle fresh garnish leaves around the outer edge for savoury hot dishes
     if (dish.hot && dish.category !== 'Sweets' && dish.category !== 'Beverages') {
