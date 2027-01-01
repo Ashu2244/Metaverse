@@ -221,7 +221,7 @@
       id: 'kitchen-garden',
       name: 'Kitchen Garden',
       shortName: 'Kitchen Garden',
-      area: 'Mohali (Flagship Template)',
+      area: 'Dera Bassi, Mohali (Flagship)',
       address: KG_ORIGINAL_CONFIG.address,
       category: 'Cafe & Kitchen (302 Dishes)',
       tagline: KG_ORIGINAL_CONFIG.tagline,

@@ -85,21 +85,21 @@
     scene.add(tile);
 
     const backWall = new T.Mesh(
-      new T.PlaneGeometry(9, 3.4),
+      new T.PlaneGeometry(9.4, 3.5),
       new T.MeshStandardMaterial({ map: subwayMap(), roughness: 0.55 })
     );
-    backWall.position.set(0, 1.7, z0 + 7.18);
+    backWall.position.set(0, 1.75, z0 + 7.12);
     backWall.rotation.y = Math.PI;
     backWall.receiveShadow = true;
     scene.add(backWall);
 
-    // Kitchen side walls and ceiling so the pass reads as a working room.
+    // Kitchen side walls and ceiling extended slightly to seal corner turf gaps cleanly.
     [-1, 1].forEach((s) => {
       const side = new T.Mesh(
-        new T.PlaneGeometry(7.05, 3.4),
+        new T.PlaneGeometry(7.35, 3.5),
         new T.MeshStandardMaterial({ map: subwayMap(), roughness: 0.55 })
       );
-      side.position.set(s * 4.48, 1.7, z0 + 3.55);
+      side.position.set(s * 4.46, 1.75, z0 + 3.6);
       side.rotation.y = s > 0 ? -Math.PI / 2 : Math.PI / 2;
       side.receiveShadow = true;
       scene.add(side);
@@ -149,7 +149,7 @@
       { look: { skin: 0xb97e57, cheek: 0xac6d4d, shirt: 0xf4f1ea, pants: 0x26282e, hair: 0x1a120d, apron: 0xf0ece2, mustache: true }, station: 0, spot: { x: -1.25, z: z0 + 4.15, face: 0 } },
       { look: { female: true, skin: 0xd4a482, cheek: 0xc48668, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1e140e, apron: 0xeae5da, longHair: true, bun: true }, station: 2, spot: { x: 1.25, z: z0 + 4.15, face: 0.12 } },
       { look: { skin: 0xa86f4c, cheek: 0x995e3f, shirt: 0xf4f1ea, pants: 0x282420, hair: 0x140e0a, apron: 0xeee9df, beard: true, mustache: true }, station: 1, spot: { x: 0.08, z: z0 + 4.05, face: 0.04 } },
-      { look: { skin: 0xc48c64, cheek: 0xb47654, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1a120c, apron: 0xece6da, shortSleeve: true }, station: 3, spot: { x: -1.52, z: z0 + 3.15, face: -1.35 } },
+      { look: { skin: 0xc48c64, cheek: 0xb47654, shirt: 0xf4f1ea, pants: 0x243044, hair: 0x1a120c, apron: 0xece6da, shortSleeve: true }, station: 3, spot: { x: -1.32, z: z0 + 3.05, face: -1.25 } },
     ];
     function placeChef(member) {
       const st = stations[member.station];
@@ -356,8 +356,10 @@
     scene.add(mesh(new T.CylinderGeometry(0.05, 0.045, 0.05, 10), std(0xc45a22, 0.4), -0.4, LT + 0.045, z0 + 0.42, false));
     scene.add(mesh(new T.CylinderGeometry(0.05, 0.045, 0.04, 10), std(0xe8d7a8, 0.5), 0.15, LT + 0.04, z0 + 0.42, false));
 
-    const peel = mesh(new T.BoxGeometry(0.14, 0.02, 0.62), wood, 0.58, 0.01, z0 + 4.7, false);
-    peel.rotation.y = 0.4;
+    // Wooden peel leaned neatly against the tandoor instead of lying loosely on the floor
+    const peel = mesh(new T.BoxGeometry(0.14, 0.72, 0.025), wood, 0.52, 0.36, z0 + 5.15, false);
+    peel.rotation.z = 0.24;
+    peel.rotation.y = -0.35;
     scene.add(peel);
   }
 

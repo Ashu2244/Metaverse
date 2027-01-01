@@ -284,7 +284,7 @@
         const subText = [d.sub || d.category, ...tags].filter(Boolean).join(' · ');
         const tag = d.has3d ? 'button' : 'div';
         const thumb = d.image
-          ? `<span class="dish-thumb"><img src="${esc(d.image)}?v=5.3.0" alt="${esc(d.name)}" loading="lazy" decoding="async" onerror="this.parentElement.innerHTML='${d.emoji}'" /></span>`
+          ? `<span class="dish-thumb"><img src="${esc(d.image)}?v=5.5.0" alt="${esc(d.name)}" loading="lazy" decoding="async" onerror="this.parentElement.innerHTML='${d.emoji}'" /></span>`
           : `<span class="dish-emoji" aria-hidden="true">${d.emoji}</span>`;
         return `
       <li class="dish${state.onPlate === d.id ? ' on' : ''}${d.has3d ? ' has-3d' : ''}" data-id="${d.id}">
@@ -432,7 +432,7 @@
           .map(
             (l) => `
         <li data-id="${l.key || l.id}">
-          <span class="cl-emoji" aria-hidden="true">${l.image ? `<img src="${esc(l.image)}?v=5.3.0" alt="${esc(l.displayName || l.name)}" loading="lazy" decoding="async" onerror="this.parentElement.textContent='${l.emoji}'" />` : l.emoji}</span>
+          <span class="cl-emoji" aria-hidden="true">${l.image ? `<img src="${esc(l.image)}?v=5.5.0" alt="${esc(l.displayName || l.name)}" loading="lazy" decoding="async" onerror="this.parentElement.textContent='${l.emoji}'" />` : l.emoji}</span>
           <span class="cl-info"><b>${esc(l.displayName || l.name)}</b><small>${f(l.price)}${!l.variant && l.unit ? ` · ${esc(l.unit)}` : ''}</small></span>
           <span class="stepper">
             <button type="button" data-act="minus" aria-label="One less ${esc(l.displayName || l.name)}">−</button>
@@ -940,7 +940,7 @@
   let wheelTurning = false;
   function openWheel() {
     if (!KG.engage || !KG.engage.canSpin()) {
-      openReward();
+      toast('Complete all 3 rewards to unlock the Mystery Wheel!', false);
       return;
     }
     $('#wheel-result').hidden = true;
@@ -1173,7 +1173,7 @@
     const id = KG.scene.currentDishId && KG.scene.currentDishId();
     const dish = id && KG.menuById[id];
     if (!dish || !dish.glbUrl) {
-      toast('This plate is still procedural. Add a glbUrl to view it in AR.', false);
+      toast('AR preview for this dish is coming soon! Drag on the plate to inspect it in 3D.', false);
       return;
     }
     try { await ensureViewer(); } catch (e) {
@@ -1193,6 +1193,10 @@
   }
 
   function openReward() {
+    if (!KG.engage || KG.engage.snapshot().done < 3) {
+      toast('Complete all 3 explorer steps to unlock your reward!', false);
+      return;
+    }
     const reward = KG.config.reward || {};
     $('#reward-code').textContent = reward.code || 'KG3D-10OFF';
     $('#reward-detail').textContent = `${reward.title || '10% Off or Free Cold Coffee'} — ${reward.detail || 'Demo reward for dine-in.'}`;

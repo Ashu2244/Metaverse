@@ -910,14 +910,14 @@ body.is-seated .hint { bottom: calc(104px + var(--safe-bottom)); }
 @keyframes fadeIn { from { opacity: 0; } }
 .cart-drawer {
   z-index: 7;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(400px, 100vw);
-  border-radius: 22px 0 0 22px;
-  padding-top: var(--safe-top);
-  background: rgba(18, 15, 10, 0.86);
-  transform: translateX(105%);
+  top: calc(74px + var(--safe-top));
+  right: 16px;
+  bottom: calc(88px + var(--safe-bottom));
+  width: min(400px, calc(100vw - 32px));
+  border-radius: 22px;
+  padding-top: 0;
+  background: rgba(18, 15, 10, 0.88);
+  transform: translateX(calc(100% + 28px));
   transition: transform 0.35s var(--ease);
 }
 .cart-drawer.open { transform: none; }
@@ -1138,13 +1138,19 @@ body.is-seated .hint { bottom: calc(104px + var(--safe-bottom)); }
   position: absolute;
   z-index: 3;
   transform: translate(-50%, -120%);
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  font-size: 0.85rem;
-  background: rgba(255, 250, 240, 0.92);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  font-size: 0.68rem;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 250, 240, 0.86);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+  transition: transform 0.18s ease, background 0.18s ease;
 }
+.guest-mark:hover { transform: translate(-50%, -125%) scale(1.12); background: #fffaf0; }
+body.in-kitchen .seg,
+body.in-kitchen #kitchen-btn { display: none; }
 .chef-bubble { z-index: 4; }
 .diner-panel {
   left: 16px;

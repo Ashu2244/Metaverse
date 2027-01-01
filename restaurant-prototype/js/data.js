@@ -11,8 +11,8 @@ window.KG = window.KG || {};
 
 KG.config = {
   restaurantName: 'Kitchen Garden',
-  tagline: 'Cafe & Kitchen · Mohali',
-  address: 'Near Honda Agency, Ambala–Chandigarh Highway',
+  tagline: 'Cafe & Kitchen · Dera Bassi, Mohali',
+  address: 'SCO 448, Ambala–Chandigarh Highway, Near Honda Agency, Dera Bassi, Punjab 140507',
   phone: '96465 29019',
   email: 'officialkitchengarden@gmail.com',
   instagram: 'thekitchen_garden',

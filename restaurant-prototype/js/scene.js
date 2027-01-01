@@ -216,8 +216,9 @@
     M.blackMetal = std(0x1c1c1e, 0.32, 0.9);
     M.brass = std(0xc79a4b, 0.28, 1);
     M.chrome = std(0xeeeeee, 0.08, 1, { envMapIntensity: 1.45 });
-    M.ceramic = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.08, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.3, side: T.DoubleSide });
-    M.blackPlate = new T.MeshPhysicalMaterial({ color: 0x161618, roughness: 0.14, metalness: 0.12, clearcoat: 0.9, clearcoatRoughness: 0.12, envMapIntensity: 1.25, side: T.DoubleSide });
+    const txMat = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.08, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.3, side: T.DoubleSide });
+    M.ceramic = txMat;
+    M.blackPlate = new T.MeshPhysicalMaterial({ color: 0x18181c, roughness: 0.14, metalness: 0.1, clearcoat: 0.85, clearcoatRoughness: 0.12, envMapIntensity: 1.25, side: T.DoubleSide });
     M.leaf = std(0x2f6b34, 0.55, 0, { side: T.DoubleSide });
     M.leafDark = std(0x1f4f26, 0.55, 0, { side: T.DoubleSide });
     M.velvet = pbr(
@@ -616,7 +617,8 @@
   }
 
   function plate() {
-    const pts = [[0, 0], [0.1, 0], [0.112, 0.004], [0.138, 0.013], [0.142, 0.015]].map(([x, y]) => new T.Vector2(x, y));
+    // Solid flat-bottomed rim profile raised slightly so placemats never poke through
+    const pts = [[0, 0.002], [0.095, 0.002], [0.112, 0.005], [0.138, 0.014], [0.142, 0.016]].map(([x, y]) => new T.Vector2(x, y));
     const m = new T.Mesh(new T.LatheGeometry(pts, 48), M.ceramic);
     m.castShadow = true;
     m.receiveShadow = true;
@@ -676,19 +678,19 @@
       far.rotation.y = Math.PI;
       g.add(far);
 
-      // place settings — ornate brown/gold placemats + plates (matched to real KG photos)
+      // place settings — ornate brown/gold placemats + plates (raised cleanly above placemat!)
       const topY = TABLE_H + 0.001;
       const pmMat = std(0x6b4728, 0.72);
       const pmRim = std(0xc89a48, 0.52, 0.25);
       [0.2, -0.2].forEach((pz) => {
-        g.add(box(0.42, 0.003, 0.28, pmMat, 0, topY + 0.001, pz, { cast: false }));
-        g.add(box(0.44, 0.002, 0.30, pmRim, 0, topY + 0.0005, pz, { cast: false }));
+        g.add(box(0.42, 0.0025, 0.28, pmMat, 0, topY + 0.0012, pz, { cast: false }));
+        g.add(box(0.44, 0.0015, 0.30, pmRim, 0, topY + 0.0007, pz, { cast: false }));
       });
       const guestPlate = plate();
-      guestPlate.position.set(0, topY + 0.002, 0.2);
+      guestPlate.position.set(0, topY + 0.0045, 0.2);
       g.add(guestPlate);
       const otherPlate = plate();
-      otherPlate.position.set(0, topY + 0.002, -0.2);
+      otherPlate.position.set(0, topY + 0.0045, -0.2);
       g.add(otherPlate);
       [0.2, -0.2].forEach((pz) => {
         g.add(box(0.012, 0.004, 0.17, M.chrome, -0.2, topY + 0.002, pz, { cast: false }));
@@ -715,9 +717,9 @@
       tent.rotation.y = -0.4;
       g.add(tent);
 
-      // dish slot on the guest plate
+      // dish slot cleanly inside the raised guest plate
       const slot = new T.Group();
-      slot.position.set(0, topY + 0.003, 0.2);
+      slot.position.set(0, topY + 0.008, 0.2);
       g.add(slot);
 
       // pulsing floor highlight (stretched along z to wrap the benches)
@@ -1039,6 +1041,7 @@
   };
 
   S.setMode = function (m) {
+    if (m === 'look') m = 'orbit';
     if (seated || tween || m === mode) return mode;
     visit = null;
     focusPose = null;
@@ -1439,6 +1442,7 @@
       boardMap: M.greyBoards.map,
       floorMap: M.marble.map,
       floorRough: M.marble.roughness,
+      velvetMap: M.velvet.map,
       velvetColor: M.velvet.color.getHex(),
       leatherColor: M.leather.color.getHex(),
     };
@@ -1565,10 +1569,10 @@
         add(box(4.8, 0.14, 0.78, autumnMat, 0, H - 0.08, cz, { cast: false }));
       });
 
-      // 2) Warm stepped horizontal wood plank panels on left grass wall
+      // 2) Warm stepped horizontal wood plank panels on left grass wall (real wood-grain texture!)
       [-5.4, 1.4, 6.8].forEach((wz) => {
-        add(box(0.06, 0.55, 3.6, warmWood, -W / 2 + 0.04, 1.55, wz, { cast: false }));
-        add(box(0.06, 0.36, 2.5, warmWood, -W / 2 + 0.04, 2.02, wz + 0.4, { cast: false }));
+        add(box(0.06, 0.55, 3.6, M.walnut, -W / 2 + 0.04, 1.55, wz, { cast: false }));
+        add(box(0.06, 0.36, 2.5, M.walnut, -W / 2 + 0.04, 2.02, wz + 0.4, { cast: false }));
       });
 
       // 3) Black vertical quote pillars ("no WiFi", "Life begins AFTER coffee")
@@ -1777,7 +1781,7 @@
         const z = D / 2;
         [cafeObj.dishes[0], cafeObj.dishes[1]].forEach((dish, i) => {
           const x = i === 0 ? -3.2 : 3.2;
-          const map = KG.textures.photo(dish.image + '?v=5.3.0');
+          const map = KG.textures.photo(dish.image + '?v=5.5.0');
           const m = plane(1.75, 1.32, std(0xffffff, 0.72, 0, { map }), x, 1.78, z - 0.03, Math.PI);
           cafeBackMurals.add(m);
           cafeBackMurals.add(box(1.88, 1.44, 0.04, M.darkWood, x, 1.78, z - 0.01, { cast: false }));
@@ -1799,9 +1803,21 @@
       M.marble.map = origMaterials.floorMap;
       M.marble.color.setHex(0xf6f1e4);
       M.marble.roughness = origMaterials.floorRough;
-      M.velvet.color.setHex(0x2a1d17);   // Dark espresso leather (matches real photos!)
+      M.velvet.map = M.leather.map;      // Swap red velvet texture -> dark espresso leather!
+      M.velvet.color.setHex(0x2a1d17);
       M.leather.color.setHex(0x2a1d17);
       if (M.blackPlate) M.ceramic.color.setHex(0x1e1e22); // Glossy black plates!
+      // Retint loaded right-side GLB chairs to dark espresso tufted leather matching real KG photos
+      tables.forEach((tb) => {
+        if (tb.style !== 'velvet') return;
+        tb.group.traverse((o) => {
+          if (!o.isMesh || !o.material || o.userData.menuTent) return;
+          if (o.material.color && o.material.color.r > 0.45 && o.material.color.g < 0.25 && o.material.color.b < 0.3) {
+            o.material.color.setHex(0x2a1d17);
+            o.material.needsUpdate = true;
+          }
+        });
+      });
     } else if (id === 'araku-coffee') {
       const wall = limePlasterTex('#eee6d8', '#ffffff', '#d8ccb8');
       const floor = timberFloorTex('oak_araku', ['#9c6f44', '#8e6239', '#a6794d', '#875c34']);
@@ -1858,6 +1874,7 @@
       cafePropsGroup = buildCafeProps('kitchen-garden');
       scene.add(cafePropsGroup);
     } else {
+      M.velvet.map = origMaterials.velvetMap;
       M.ceramic.color.setHex(0xfaf7f2);
       cafePropsGroup = buildCafeProps(id);
       scene.add(cafePropsGroup);
