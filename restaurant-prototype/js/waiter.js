@@ -258,6 +258,7 @@
   }
 
   function showOnTable(d) {
+    if (!d) return false;
     memory.lastDish = d.id;
     if (d.has3d) {
       hooks.previewDish && hooks.previewDish(d.id);
@@ -381,13 +382,19 @@
       };
     }
 
-    // --- best sellers / house specials ---
+    // --- best sellers / house specials (safe for all 6 cafes) ---
     if (has(text, /\b(best|bestseller|bestsellers|popular|famous|special|specials|signature|recommend|suggest|must try|whats good)\b/)) {
-      const picks = ['kg-biryani', 'paneer-tikka', 'kg-pakoda', 'kg-paneer', 'kg-kofta', 'kg-tarkari', 'kg-fish'].map((id) => byId[id]).filter(Boolean);
-      showOnTable(byId['kg-biryani']);
+      const preferred = ['kg-biryani', 'paneer-tikka', 'kg-pakoda', 'kg-paneer', 'kg-kofta', 'kg-tarkari', 'kg-fish']
+        .map((id) => byId[id])
+        .filter(Boolean);
+      const picks = preferred.length ? preferred : menu.filter((d) => d.special || d.has3d).slice(0, 6);
+      const list = picks.length ? picks : menu.slice(0, 5);
+      const topPick = list[0];
+      if (topPick) showOnTable(topPick);
+      const cafeName = (KG.config && KG.config.restaurantName) || 'House';
       return {
-        text: `Kitchen Garden House Specials:\n${picks.map(line).join('\n')}\n\nI've put the Special Biryani on your table in 3D!`,
-        chips: ['Add Special Biryani', 'Add KG Special Paneer', 'Veg options?'],
+        text: `${cafeName} Specials:\n${list.map(line).join('\n')}${topPick && topPick.has3d ? `\n\nI've put **${topPick.name}** on your table in 3D!` : ''}`,
+        chips: list.slice(0, 3).map((d) => `Add ${d.short}`),
       };
     }
 
@@ -406,13 +413,14 @@
       };
     }
 
-    // --- veg / non-veg overview ---
+    // --- veg / non-veg overview (safe for all 6 cafes) ---
     if (has(text, /\b(veg|vegetarian|non veg|nonveg|jain)\b/)) {
       const isNV = has(text, /\bnon ?veg\b/);
       const list = menu.filter((d) => (isNV ? !d.veg : d.veg));
-      const sample = isNV
-        ? ['kg-biryani', 'butter-chicken', 'tandoori-chicken', 'chilli-chicken-dry', 'mutton-rogan-josh', 'kg-fish'].map((id) => byId[id]).filter(Boolean)
-        : ['paneer-tikka', 'kg-pakoda', 'kg-paneer', 'dal-makhni', 'hakka-noodles', 'kg-kofta'].map((id) => byId[id]).filter(Boolean);
+      const sample = list.slice(0, 6);
+      if (!sample.length) {
+        return { text: isNV ? 'This outlet is pure veg / no non-veg items listed! 🟢' : 'Ask me about any dish on the menu!', chips: ['Best sellers?'] };
+      }
       hooks.openMenu && hooks.openMenu('All');
       return {
         text: `${isNV ? 'Non-Veg 🔴' : 'Veg 🟢'} (${list.length} dishes). Top picks:\n${sample.map(line).join('\n')}\nUse the ${isNV ? '🔴' : '🟢'} filter in the menu to see all of them!`,
@@ -437,11 +445,17 @@
       }
     }
 
-    // --- spice / prep time / kitchen ---
+    // --- spice / prep time / kitchen (safe for all 6 cafes) ---
     if (has(text, /\b(spice|spicy|teekha|mirchi|how hot)\b/)) {
-      const d = byId['paneer-tikka'];
-      showOnTable(d);
-      return { text: 'Spice levels can be adjusted on request! Paneer Tikka, Angara Tikkas, and Kolhapuri dishes are spicier; Malai & Makhni dishes are mild.', chips: ['Paneer Tikka', 'Tandoor menu'] };
+      const d = byId['paneer-tikka'] || menu.find((x) => x.spice >= 2) || menu[0];
+      if (d) showOnTable(d);
+      const spicyList = menu.filter((x) => x.spice >= 2).map((x) => x.short).slice(0, 3).join(', ');
+      return {
+        text: spicyList
+          ? `Spice levels can be adjusted on request! Spicier picks here: **${spicyList}**.`
+          : `Our dishes here are mild and freshly crafted — spice can be adjusted on request!`,
+        chips: d ? dishChips(d) : ['Best sellers?'],
+      };
     }
     if (has(text, /\b(prep|ready|how long|kitni der|kitne time|wait|minutes)\b/)) {
       return { text: 'Shakes/coffee take ~5 mins, Starters & Chinese ~10–15 mins, and Tandoor & Main Course ~18–22 mins.', chips: ['Best sellers?'] };

@@ -41,6 +41,7 @@
   const coins = [];
   const updaters = [];
   let kgWallDecor = null;
+  let kgBuddhaStatue = null;
   let kgBackMurals = null;
   let cafeBackMurals = null;
   let kgCounterGrass = null;
@@ -216,6 +217,7 @@
     M.brass = std(0xc79a4b, 0.28, 1);
     M.chrome = std(0xeeeeee, 0.08, 1, { envMapIntensity: 1.45 });
     M.ceramic = new T.MeshPhysicalMaterial({ color: 0xfaf7f2, roughness: 0.08, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.3, side: T.DoubleSide });
+    M.blackPlate = new T.MeshPhysicalMaterial({ color: 0x161618, roughness: 0.14, metalness: 0.12, clearcoat: 0.9, clearcoatRoughness: 0.12, envMapIntensity: 1.25, side: T.DoubleSide });
     M.leaf = std(0x2f6b34, 0.55, 0, { side: T.DoubleSide });
     M.leafDark = std(0x1f4f26, 0.55, 0, { side: T.DoubleSide });
     M.velvet = pbr(
@@ -266,22 +268,12 @@
     kgWallDecor.name = 'kg-wall-decor';
     scene.add(kgWallDecor);
 
-    // Right wall: grass with stepped grey textured panels and wall fans
+    // Right wall: clean grass wall (no conflicting stone strips clipping through murals!)
     scene.add(plane(HALL, H, M.grassWall, W / 2, H / 2, KD / 2, -Math.PI / 2));
-    [[-7.5, 1.75, 5], [-1.5, 2.05, 4.5], [4.2, 1.75, 5]].forEach(([z, y, len]) => {
-      kgWallDecor.add(box(0.05, 0.38, len, M.stone, W / 2 - 0.03, y, z, { cast: false }));
-      kgWallDecor.add(box(0.05, 0.38, len * 0.7, M.stone, W / 2 - 0.03, y + 0.45, z + len * 0.1, { cast: false }));
-    });
     [-3.6, 2.6, 7.4].forEach((z) => wallFan(W / 2 - 0.15, 2.75, z, -Math.PI / 2));
 
-    // Left wall: grey wooden boards with vertical-garden panels (green / orange / green)
+    // Left wall: clean wall plane (no conflicting moss patches clipping through wood panels!)
     scene.add(plane(HALL, H, M.greyBoards, -W / 2, H / 2, KD / 2, Math.PI / 2));
-    [-8.4, -0.9, 6.2].forEach((z) => {
-      const x = -W / 2 + 0.06;
-      kgWallDecor.add(box(0.1, 0.65, 1.8, M.grassPanel, x, 2.75, z, { cast: false }));
-      kgWallDecor.add(box(0.1, 0.5, 1.8, M.grassOrange, x, 2.18, z, { cast: false }));
-      kgWallDecor.add(box(0.1, 0.65, 1.8, M.grassPanel, x, 1.6, z, { cast: false }));
-    });
     wallFan(-W / 2 + 0.15, 2.75, -4.6, Math.PI / 2);
 
     // skirting
@@ -410,6 +402,7 @@
     b.traverse((o) => (o.castShadow = true));
     b.position.set(-3.5, 0, z + 0.9);
     b.rotation.y = 0.4;
+    kgBuddhaStatue = b;
     scene.add(b);
     obstacles.push({ x: -3.5, z: z + 0.9, hx: 0.45, hz: 0.4 });
 
@@ -568,20 +561,9 @@
     g.add(box(w - 0.06, 0.02, d - 0.06, std(0x2a1c12, 1), 0, 0.95, 0, { cast: false }));
     const n = Math.max(1, Math.round(w / 0.55));
     for (let i = 0; i < n; i++) {
-      let c;
-      if (KG.assets && KG.assets.models.plant && (!isMobile || i === 0)) {
-        c = KG.assets.clone('plant');
-        c.traverse((o) => {
-          if (o.isMesh && /pot|dirt/i.test(o.name)) o.visible = false;
-        });
-        c.scale.setScalar(1.05);
-        c.position.y = 0.58;
-        c.rotation.y = i * 1.3;
-      } else {
-        c = leafCluster(12, 0.6, 0.16, 0.8);
-        c.position.y = 0.95;
-        c.userData.plantSlot = { scale: 1, kind: 'box' };
-      }
+      // Lush indoor foliage always visible on every planter box across all 6 cafes
+      const c = leafCluster(12, 0.56, 0.18, 0.9);
+      c.position.y = 0.94;
       c.position.x = -w / 2 + (i + 0.5) * (w / n);
       g.add(c);
     }
@@ -694,13 +676,19 @@
       far.rotation.y = Math.PI;
       g.add(far);
 
-      // place settings
+      // place settings — ornate brown/gold placemats + plates (matched to real KG photos)
       const topY = TABLE_H + 0.001;
+      const pmMat = std(0x6b4728, 0.72);
+      const pmRim = std(0xc89a48, 0.52, 0.25);
+      [0.2, -0.2].forEach((pz) => {
+        g.add(box(0.42, 0.003, 0.28, pmMat, 0, topY + 0.001, pz, { cast: false }));
+        g.add(box(0.44, 0.002, 0.30, pmRim, 0, topY + 0.0005, pz, { cast: false }));
+      });
       const guestPlate = plate();
-      guestPlate.position.set(0, topY, 0.2);
+      guestPlate.position.set(0, topY + 0.002, 0.2);
       g.add(guestPlate);
       const otherPlate = plate();
-      otherPlate.position.set(0, topY, -0.2);
+      otherPlate.position.set(0, topY + 0.002, -0.2);
       g.add(otherPlate);
       [0.2, -0.2].forEach((pz) => {
         g.add(box(0.012, 0.004, 0.17, M.chrome, -0.2, topY + 0.002, pz, { cast: false }));
@@ -1540,10 +1528,78 @@
     grp.removeFromParent();
   }
 
+  function makeQuotePillar(line1, line2, accent) {
+    const tex = makeArchTex('qp_' + line1, (ctx, w, h) => {
+      ctx.fillStyle = '#0d0e10';
+      ctx.fillRect(0, 0, w, h);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#f5f2ea';
+      ctx.font = 'bold 46px Poppins, Arial, sans-serif';
+      ctx.fillText(line1, w / 2, h * 0.24);
+      ctx.fillStyle = accent;
+      ctx.font = 'italic bold 84px Georgia, serif';
+      ctx.fillText(line2, w / 2, h * 0.50);
+      ctx.fillStyle = '#e5e0d5';
+      ctx.font = 'bold 40px Poppins, Arial, sans-serif';
+      ctx.fillText(line1 === 'Sorry we have no' ? 'talk to each other' : 'enjoy every bite', w / 2, h * 0.75);
+    }, [1, 1]);
+    return new T.MeshStandardMaterial({ map: tex, roughness: 0.75 });
+  }
+
   function buildCafeProps(cafeId) {
     const g = new T.Group();
     g.name = 'cafe-props-' + cafeId;
     const add = (m) => { g.add(m); return m; };
+
+    if (cafeId === 'kitchen-garden') {
+      // Matched 1:1 to real Kitchen Garden (Dera Bassi / Mohali) Zomato ambience photos!
+      const warmWood = std(0x8e5c32, 0.65);
+      const autumnMat = std(0xc96424, 0.9);
+      const acMat = std(0xf2f0ec, 0.45);
+      const frameWood = std(0x6b4526, 0.62);
+      const lanternGlow = new T.MeshStandardMaterial({ color: 0xffd58a, emissive: 0xffb84d, emissiveIntensity: 1.05, roughness: 0.4 });
+
+      // 1) Orange/autumn floral ceiling strip banners (seen across the green grass ceiling)
+      [-5.6, 0.4, 6.2].forEach((cz) => {
+        add(box(4.8, 0.14, 0.78, autumnMat, 0, H - 0.08, cz, { cast: false }));
+      });
+
+      // 2) Warm stepped horizontal wood plank panels on left grass wall
+      [-5.4, 1.4, 6.8].forEach((wz) => {
+        add(box(0.06, 0.55, 3.6, warmWood, -W / 2 + 0.04, 1.55, wz, { cast: false }));
+        add(box(0.06, 0.36, 2.5, warmWood, -W / 2 + 0.04, 2.02, wz + 0.4, { cast: false }));
+      });
+
+      // 3) Black vertical quote pillars ("no WiFi", "Life begins AFTER coffee")
+      add(box(0.08, 2.35, 0.58, makeQuotePillar('Sorry we have no', 'WiFi', '#ff8c24'), -W / 2 + 0.05, 1.65, -2.5, { cast: false }));
+      add(box(0.08, 2.35, 0.58, makeQuotePillar('Life begins AFTER', 'Coffee', '#f6c65b'), W / 2 - 0.05, 1.65, 0.6, { cast: false }));
+
+      // 4) Full-height dramatic sepia Buddha & Elephant relief murals along the RIGHT wall!
+      const elMap = canUsePhotos ? KG.textures.photo('assets/photos/wall-elephants.png') : null;
+      const buMap = canUsePhotos ? KG.textures.photo('assets/photos/wall-buddha.png') : null;
+      if (elMap) add(plane(5.2, 2.65, std(0xffffff, 0.85, 0, { map: elMap }), W / 2 - 0.04, 1.65, -2.4, -Math.PI / 2));
+      if (buMap) add(plane(5.8, 2.65, std(0xffffff, 0.85, 0, { map: buMap }), W / 2 - 0.04, 1.65, 3.8, -Math.PI / 2));
+
+      // 5) White split AC units mounted high above the booths (like in real photos)
+      [-4.2, 2.0].forEach((az) => {
+        add(box(0.24, 0.28, 0.96, acMat, -W / 2 + 0.14, 2.95, az, { cast: false }));
+        add(box(0.24, 0.28, 0.96, acMat, W / 2 - 0.14, 2.95, az + 0.8, { cast: false }));
+      });
+
+      // 6) Warm square wooden cube pendant lanterns down the center aisle
+      [-5.2, -2.2, 0.8, 3.8, 6.8].forEach((lz) => {
+        [-1.35, 1.35].forEach((lx) => {
+          const ly = 2.65;
+          add(cyl(0.008, 0.008, H - ly, M.blackMetal, lx, ly + (H - ly) / 2, lz, 6));
+          add(box(0.24, 0.26, 0.24, frameWood, lx, ly - 0.12, lz, { cast: false }));
+          add(box(0.18, 0.20, 0.25, lanternGlow, lx, ly - 0.12, lz, { cast: false }));
+          add(box(0.25, 0.20, 0.18, lanternGlow, lx, ly - 0.12, lz, { cast: false }));
+        });
+      });
+
+      return g;
+    }
 
     if (cafeId === 'araku-coffee') {
       // Sleek white-and-oak Modbar espresso bar + brass shelving + colorful Moka pots
@@ -1669,9 +1725,10 @@
       if (scene.fog) scene.fog.color.set(theme.bg);
     }
 
-    // Show Kitchen Garden's moss/grass & grey slatted wall panels + murals ONLY in Kitchen Garden!
+    // Show Kitchen Garden's wall decor, Buddha statue, counter grass & murals ONLY in Kitchen Garden!
     const isKG = id === 'kitchen-garden';
     if (kgWallDecor) kgWallDecor.visible = isKG;
+    if (kgBuddhaStatue) kgBuddhaStatue.visible = isKG;
     if (kgCounterGrass) kgCounterGrass.visible = isKG;
     if (kgBackMurals) kgBackMurals.visible = isKG;
 
@@ -1729,7 +1786,7 @@
     }
 
     if (id === 'kitchen-garden') {
-      // Restore original lush green Kitchen Garden look 100% intact
+      // Real Kitchen Garden look: BOTH walls lush green grass + grass ceiling + dark espresso tufted leather booths + glossy black plates!
       M.grassWall.map = origMaterials.wallMap;
       M.grassWall.color.setHex(0xffffff);
       M.grassWall.roughness = origMaterials.wallRough;
@@ -1737,13 +1794,14 @@
       M.grassCeil.emissiveMap = origMaterials.ceilEmissiveMap;
       M.grassCeil.emissiveIntensity = origMaterials.ceilEmissive;
       M.grassCeil.color.setHex(0xffffff);
-      M.greyBoards.map = origMaterials.boardMap;
+      M.greyBoards.map = origMaterials.wallMap;
       M.greyBoards.color.setHex(0xffffff);
       M.marble.map = origMaterials.floorMap;
-      M.marble.color.setHex(0xffffff);
+      M.marble.color.setHex(0xf6f1e4);
       M.marble.roughness = origMaterials.floorRough;
-      M.velvet.color.setHex(origMaterials.velvetColor);
-      M.leather.color.setHex(origMaterials.leatherColor);
+      M.velvet.color.setHex(0x2a1d17);   // Dark espresso leather (matches real photos!)
+      M.leather.color.setHex(0x2a1d17);
+      if (M.blackPlate) M.ceramic.color.setHex(0x1e1e22); // Glossy black plates!
     } else if (id === 'araku-coffee') {
       const wall = limePlasterTex('#eee6d8', '#ffffff', '#d8ccb8');
       const floor = timberFloorTex('oak_araku', ['#9c6f44', '#8e6239', '#a6794d', '#875c34']);
@@ -1795,7 +1853,12 @@
       if (m) m.needsUpdate = true;
     });
 
-    if (id !== 'kitchen-garden') {
+    if (id === 'kitchen-garden') {
+      // Build Kitchen Garden's real photo-matched props (quote pillars, sepia murals, cube lanterns, autumn strips, ACs)
+      cafePropsGroup = buildCafeProps('kitchen-garden');
+      scene.add(cafePropsGroup);
+    } else {
+      M.ceramic.color.setHex(0xfaf7f2);
       cafePropsGroup = buildCafeProps(id);
       scene.add(cafePropsGroup);
     }

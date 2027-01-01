@@ -66,7 +66,7 @@
       },
       links: {
         website: 'https://www.arakucoffee.in/',
-        zomato: 'https://www.zomato.com/bangalore/araku-coffee-indiranagar-bangalore',
+        zomato: 'https://www.zomato.com/bangalore/araku-coffee-1-indiranagar-bangalore',
         swiggy: 'https://www.swiggy.com/search?query=ARAKU+Coffee+Indiranagar',
         dineout: 'https://www.swiggy.com/dineout',
         maps: 'https://maps.google.com/?q=ARAKU+Coffee+12th+Main+Indiranagar+Bengaluru',
@@ -285,9 +285,11 @@
       document.documentElement.style.setProperty('--gold', cafe.theme.primary || '#f6c65b');
     }
 
-    // Update top-left button text when inside 3D view
+    // Update top-left button text & #stage aria-label dynamically per cafe
     const backName = document.querySelector('#home-btn .back-name');
     if (backName) backName.textContent = 'All Cafes';
+    const stageEl = document.getElementById('stage');
+    if (stageEl) stageEl.setAttribute('aria-label', `3D view of ${cafe.name}`);
 
     // Update 3D room architectural interior + props if scene is already initialized
     if (KG.scene && KG.scene.applyCafeTheme) {
